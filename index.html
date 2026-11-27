@@ -1,0 +1,3267 @@
+<!DOCTYPE html>
+<html lang="am">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ሲያደብርና ዋዩ ወረዳ ትምህርት ፅ/ቤት | Siyadebirnawayu Education Office</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    window.__cloudSync = {
+      ready: false,
+      db: null,
+      auth: null,
+      user: null,
+      docRef: null,
+      isApplyingRemote: false
+    };
+
+    async function initCloudSync() {
+      try {
+        if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+          const firebaseConfig = typeof __firebase_config === 'string' ? JSON.parse(__firebase_config) : __firebase_config;
+          const appId = typeof __app_id !== 'undefined' ? __app_id : 'siyadebirnawayu-portal';
+          const app = initializeApp(firebaseConfig);
+          const auth = getAuth(app);
+          const db = getFirestore(app);
+
+          if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+            await signInWithCustomToken(auth, __initial_auth_token);
+          } else {
+            await signInAnonymously(auth);
+          }
+
+          onAuthStateChanged(auth, (user) => {
+            if (!user) return;
+            const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'portal_state', 'shared_data');
+            window.__cloudSync.db = db;
+            window.__cloudSync.auth = auth;
+            window.__cloudSync.user = user;
+            window.__cloudSync.docRef = docRef;
+            window.__cloudSync.ready = true;
+
+            onSnapshot(
+              docRef,
+              (snap) => {
+                if (!snap.exists()) {
+                  if (typeof window.pushPortalStateToCloud === 'function') {
+                    window.pushPortalStateToCloud();
+                  }
+                  return;
+                }
+                const remoteData = snap.data();
+                if (remoteData && typeof window.applyRemotePortalState === 'function') {
+                  window.__cloudSync.isApplyingRemote = true;
+                  try {
+                    window.applyRemotePortalState(remoteData);
+                  } finally {
+                    window.__cloudSync.isApplyingRemote = false;
+                  }
+                }
+              },
+              (err) => {
+                console.warn('Cloud sync listener notice:', err);
+              }
+            );
+          });
+          return;
+        }
+
+        // External Live Cloud Endpoint fallback for standalone Netlify hosting
+        const savedRestUrl = (localStorage.getItem('sdw_external_cloud_url') || '').trim();
+        if (savedRestUrl) {
+          await pullFromExternalCloudUrl(savedRestUrl, true);
+          setInterval(() => {
+            if (!window.__cloudSync.isApplyingRemote) {
+              pullFromExternalCloudUrl(savedRestUrl, false);
+            }
+          }, 8000);
+        }
+      } catch (e) {
+        console.warn('Running in standalone mode:', e);
+      }
+    }
+
+    async function pullFromExternalCloudUrl(baseUrl, isInitial) {
+      try {
+        const cleanUrl = baseUrl.replace(/\/+$/, '');
+        const endpoint = cleanUrl.endsWith('.json') ? cleanUrl : `${cleanUrl}/siyadebirnawayu_portal.json`;
+        const res = await fetch(endpoint, { cache: 'no-store' });
+        if (!res.ok) return;
+        const remoteData = await res.json();
+        if (remoteData && typeof remoteData === 'object' && remoteData.updatedAt) {
+          const localUpdatedAt = Number(localStorage.getItem('sdw_last_updated_at') || 0);
+          if (isInitial || remoteData.updatedAt > localUpdatedAt) {
+            window.__cloudSync.isApplyingRemote = true;
+            try {
+              if (typeof window.applyRemotePortalState === 'function') {
+                window.applyRemotePortalState(remoteData);
+              }
+              localStorage.setItem('sdw_last_updated_at', String(remoteData.updatedAt));
+            } finally {
+              window.__cloudSync.isApplyingRemote = false;
+            }
+          }
+        }
+      } catch (e) {
+        // Ignore transient network errors
+      }
+    }
+
+    window.pushPortalStateToCloud = async function () {
+      const cs = window.__cloudSync;
+      if (cs && cs.isApplyingRemote) return;
+      if (typeof window.buildPortalSnapshotPayload !== 'function') return;
+      const payload = window.buildPortalSnapshotPayload();
+      try {
+        localStorage.setItem('sdw_last_updated_at', String(payload.updatedAt));
+      } catch (e) {}
+
+      if (cs && cs.ready && cs.user && cs.docRef) {
+        try {
+          await setDoc(cs.docRef, payload, { merge: true });
+          return true;
+        } catch (e) {
+          console.warn('Cloud save notice:', e);
+          return false;
+        }
+      }
+
+      const savedRestUrl = (localStorage.getItem('sdw_external_cloud_url') || '').trim();
+      if (savedRestUrl) {
+        try {
+          const cleanUrl = savedRestUrl.replace(/\/+$/, '');
+          const endpoint = cleanUrl.endsWith('.json') ? cleanUrl : `${cleanUrl}/siyadebirnawayu_portal.json`;
+          const res = await fetch(endpoint, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          return res.ok;
+        } catch (e) {
+          console.warn('External cloud sync save error:', e);
+          return false;
+        }
+      }
+      return false;
+    };
+
+    initCloudSync();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Ethiopic:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans Ethiopic"', '"Inter"', 'system-ui', 'sans-serif']
+          },
+          colors: {
+            navyCivic: {
+              800: '#1e3a5f',
+              900: '#0F2942',
+              950: '#081726'
+            },
+            goldCivic: {
+              100: '#fef3c7',
+              200: '#fde68a',
+              400: '#e0b056',
+              500: '#C8963E',
+              600: '#a67727'
+            }
+          }
+        }
+      }
+    };
+  </script>
+</head>
+<body class="bg-slate-100 text-slate-900 font-sans antialiased">
+  <!-- TOP INSTITUTIONAL HEADER -->
+  <header class="sticky top-0 z-40 bg-navyCivic-900 text-white border-b border-navyCivic-800 shadow-sm">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <button
+          type="button"
+          onclick="toggleMobileSidebar()"
+          class="lg:hidden p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+          aria-label="Toggle Menu"
+        >
+          <i data-lucide="menu" class="w-5 h-5"></i>
+        </button>
+        <div class="w-10 h-10 rounded-2xl bg-goldCivic-500 text-navyCivic-950 font-extrabold flex items-center justify-center shrink-0">
+          ስ/ዋ
+        </div>
+        <div class="min-w-0">
+          <div class="text-sm sm:text-base font-extrabold truncate">
+            ሲያደብርና ዋዩ ወረዳ ትምህርት ፅ/ቤት
+          </div>
+          <div class="text-[11px] sm:text-xs text-goldCivic-200 truncate">
+            Siyadebirnawayu Education Office — Digital Portal
+          </div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <select
+          id="headerYearSelect"
+          onchange="setActiveEthiopianYear(this.value)"
+          class="px-2.5 py-1.5 rounded-xl bg-navyCivic-800 border border-white/15 text-xs font-extrabold text-white cursor-pointer"
+        ></select>
+
+        <div class="inline-flex rounded-xl bg-navyCivic-950 p-1 border border-white/10">
+          <button id="langAmBtn" type="button" onclick="setLanguage('am')" class="px-2 sm:px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer">
+            አማርኛ
+          </button>
+          <button id="langEnBtn" type="button" onclick="setLanguage('en')" class="px-2 sm:px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer">
+            EN
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onclick="openTeacherLoginModal()"
+          class="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer flex items-center gap-1.5"
+        >
+          <i data-lucide="user-check" class="w-3.5 h-3.5"></i>
+          <span id="headerTeacherBtnLabel">መምህር</span>
+        </button>
+
+        <button
+          type="button"
+          onclick="openShareLinkModal()"
+          class="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-white/10 hover:bg-white/20 text-white cursor-pointer flex items-center gap-1.5"
+        >
+          <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
+          <span id="headerShareBtnLabel">ሊንክ አጋራ</span>
+        </button>
+
+        <button
+          type="button"
+          onclick="openAdminPortal()"
+          class="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-goldCivic-500 hover:bg-goldCivic-400 text-navyCivic-950 cursor-pointer flex items-center gap-1.5"
+        >
+          <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+          <span id="headerAdminBtnLabel">አስተዳዳሪ</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN WORKSPACE -->
+  <div class="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 flex flex-col lg:flex-row gap-5">
+    <div id="mobileSidebarBackdrop" onclick="closeMobileSidebar()" class="fixed inset-0 z-30 bg-slate-950/60 hidden lg:hidden"></div>
+
+    <aside
+      id="sidebarDrawer"
+      class="fixed lg:static inset-y-0 left-0 z-30 w-72 lg:w-72 shrink-0 bg-white lg:bg-transparent border-r lg:border-0 border-slate-200 p-4 lg:p-0 transform -translate-x-full lg:translate-x-0 transition-transform overflow-y-auto space-y-3"
+    >
+      <div class="bg-white rounded-3xl border border-slate-200 p-3.5 space-y-3">
+        <div class="flex items-center justify-between lg:hidden pb-2 border-b border-slate-200">
+          <span class="text-xs font-extrabold text-navyCivic-900">የሥራ ክፍሎች</span>
+          <button type="button" onclick="closeMobileSidebar()" class="p-1 text-slate-500 cursor-pointer">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <button
+          id="overviewNavBtn"
+          type="button"
+          onclick="selectOverviewView()"
+          class="w-full text-left rounded-2xl p-3 transition border cursor-pointer flex items-center justify-between gap-2"
+        >
+          <div class="min-w-0">
+            <div class="text-xs sm:text-sm font-extrabold truncate">አጠቃላይ እይታ / Overview</div>
+            <div class="text-[11px] opacity-80 truncate mt-0.5">የፅ/ቤቱ ማስታወቂያዎች እና 6 ክፍሎች</div>
+          </div>
+          <span id="overviewPostsBadge" class="text-[11px] font-extrabold px-2 py-0.5 rounded-full shrink-0">0</span>
+        </button>
+
+        <nav id="sidebarDeptList" class="space-y-1.5"></nav>
+      </div>
+    </aside>
+
+    <main class="flex-1 min-w-0 space-y-5">
+      <div
+        id="adminSessionBanner"
+        class="hidden bg-navyCivic-900 text-white rounded-2xl px-4 py-3 border border-goldCivic-400/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+      >
+        <div class="text-xs sm:text-sm">
+          <span id="adminSessionRoleBadge" class="font-extrabold text-goldCivic-200">የአስተዳዳሪ ሁነታ ንቁ ነው</span>
+          <span class="text-slate-200 ml-1.5 text-xs">
+            ልጥፍ መጨመር/ማጥፋት፣ ደረጃ ማውጣት፣ Excel/PDF ማተም እና የይለፍ ቃል መቀየር ይችላሉ።
+          </span>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onclick="openQuickPostModal()"
+            class="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+          >
+            + ልጥፍ ጨምር
+          </button>
+          <button
+            type="button"
+            onclick="openAdminPortal()"
+            class="px-3 py-1.5 rounded-xl text-xs font-bold bg-goldCivic-500 hover:bg-goldCivic-400 text-navyCivic-950 cursor-pointer"
+          >
+            የአስተዳዳሪ ገጽ
+          </button>
+          <button
+            type="button"
+            onclick="logoutAdmin()"
+            class="px-3 py-1.5 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+          >
+            ውጣ
+          </button>
+        </div>
+      </div>
+
+      <section class="bg-white rounded-3xl border border-slate-200 p-4 sm:p-6 space-y-3.5">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
+          <div>
+            <div class="text-[11px] font-extrabold uppercase tracking-wider text-goldCivic-600">
+              የፅ/ቤቱ ማስታወቂያዎች እና መመሪያዎች
+            </div>
+            <h2 class="text-base sm:text-lg font-extrabold text-navyCivic-900">
+              ማስታወቂያዎች (Announcements)
+            </h2>
+          </div>
+          <div class="flex items-center gap-2">
+            <select
+              id="postsScopeSelect"
+              onchange="state.postsScope = this.value; renderAnnouncementsBoard();"
+              class="px-3 py-1.5 rounded-xl border border-slate-300 text-xs font-bold bg-white"
+            >
+              <option value="ALL_OFFICE">ሁሉም ክፍሎች (All Office)</option>
+              <option value="CURRENT_DEPT">የተመረጠው ክፍል (Current Team)</option>
+            </select>
+            <button
+              id="quickAddPostBtn"
+              type="button"
+              onclick="openQuickPostModal()"
+              class="hidden px-3 py-1.5 rounded-xl text-xs font-extrabold bg-navyCivic-900 text-white cursor-pointer"
+            >
+              + ልጥፍ ጨምር
+            </button>
+          </div>
+        </div>
+        <div id="announcementsGrid" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+      </section>
+
+      <div id="mainContentContainer" class="space-y-5"></div>
+    </main>
+  </div>
+
+  <!-- TOAST BANNER -->
+  <div
+    id="toastBanner"
+    class="fixed bottom-4 right-4 z-50 hidden bg-navyCivic-950 text-white border border-goldCivic-400/50 px-4 py-2.5 rounded-2xl shadow-lg text-xs sm:text-sm font-bold"
+  ></div>
+
+  <!-- ADMIN LOGIN MODAL -->
+  <div id="adminLoginModal" class="fixed inset-0 z-50 hidden bg-slate-950/70 flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 border border-slate-200 shadow-xl space-y-4">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h3 class="text-base sm:text-lg font-extrabold text-navyCivic-900">የአስተዳዳሪ መግቢያ (Admin Login)</h3>
+          <p class="text-xs text-slate-500 mt-0.5">የክፍልዎን አስተዳዳሪ ወይም ዋና አስተዳዳሪ (Super Admin) ይምረጡና የይለፍ ቃል ያስገቡ።</p>
+        </div>
+        <button type="button" onclick="closeModal('adminLoginModal')" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <form onsubmit="handleAdminLoginSubmit(event)" class="space-y-3.5">
+        <div>
+          <label for="adminLoginRoleSelect" class="block text-xs font-bold text-slate-700 mb-1">የአስተዳዳሪ ደረጃ / የሥራ ክፍል</label>
+          <select
+            id="adminLoginRoleSelect"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-extrabold bg-white"
+          >
+            <option value="SUPER">ዋና አስተዳዳሪ (Super Admin)</option>
+            <option value="head-office">1. የፅህፈት ቤት ሀላፊ</option>
+            <option value="inspection">2. ኢንስፔክሽን ቡድን</option>
+            <option value="curriculum">3. ስረዓተ-ትምህርት ቡድን</option>
+            <option value="planning">4. ዕቅድ ዝግጅት ቡድን</option>
+            <option value="merisu">5. መርሱ ቡድን</option>
+            <option value="licensing">6. ሙያፍቃድና እድሳት ቡድን</option>
+          </select>
+        </div>
+        <div>
+          <label for="adminPasswordInput" class="block text-xs font-bold text-slate-700 mb-1">የይለፍ ቃል (Password)</label>
+          <input
+            id="adminPasswordInput"
+            type="password"
+            required
+            autocomplete="current-password"
+            placeholder="••••••••"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono font-bold"
+          />
+          <p id="adminLoginError" class="text-xs font-bold text-red-600 mt-1.5 hidden"></p>
+        </div>
+        <div class="flex justify-end gap-2">
+          <button type="button" onclick="closeModal('adminLoginModal')" class="px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 cursor-pointer">ሰርዝ</button>
+          <button type="submit" class="px-4 py-2 rounded-xl text-xs font-extrabold bg-navyCivic-900 text-white cursor-pointer">ግባ</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- QUICK POST MODAL -->
+  <div id="quickPostModal" class="fixed inset-0 z-50 hidden bg-slate-950/70 flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-6 border border-slate-200 shadow-xl space-y-4">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h3 class="text-base sm:text-lg font-extrabold text-navyCivic-900">አዲስ ማስታወቂያ / ልጥፍ</h3>
+          <p class="text-xs text-slate-500 mt-0.5">ለተመረጠው ክፍል ወይም ለሁሉም ክፍሎች ማስታወቂያ ይለጥፉ።</p>
+        </div>
+        <button type="button" onclick="closeModal('quickPostModal')" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <form onsubmit="handleQuickPostSubmit(event)" class="space-y-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <select id="quickPostDeptSelect" class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-extrabold"></select>
+          <select id="quickPostYearSelect" class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-extrabold"></select>
+        </div>
+        <input id="quickPostTitleAm" type="text" required placeholder="ርዕስ በአማርኛ *" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm font-bold" />
+        <input id="quickPostTitleEn" type="text" placeholder="Title in English (Optional)" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm" />
+        <textarea id="quickPostBodyAm" rows="3" required placeholder="ዝርዝር መልዕክት በአማርኛ *" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm"></textarea>
+        <textarea id="quickPostBodyEn" rows="2" placeholder="Message in English (Optional)" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm"></textarea>
+        <div class="flex justify-end gap-2">
+          <button type="button" onclick="closeModal('quickPostModal')" class="px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 cursor-pointer">ሰርዝ</button>
+          <button type="submit" class="px-4 py-2 rounded-xl text-xs font-extrabold bg-navyCivic-900 text-white cursor-pointer">ልጥፍ አትም</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- TEACHER LOGIN MODAL -->
+  <div id="teacherLoginModal" class="fixed inset-0 z-50 hidden bg-slate-950/70 flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 border border-slate-200 shadow-xl space-y-4">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h3 class="text-base font-extrabold text-navyCivic-900">የመምህር መግቢያ (Teacher Login)</h3>
+          <p class="text-xs text-slate-500 mt-0.5">በመርሱ ወይም በሙያፍቃድ የተሰጥዎትን Username እና Password ያስገቡና ውጤትዎንና ፋይልዎን በነጻ ያውርዱ።</p>
+        </div>
+        <button type="button" onclick="closeModal('teacherLoginModal')" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <form onsubmit="handleTeacherLoginSubmit(event)" class="space-y-3">
+        <input id="teacherLoginUsernameInput" type="text" required placeholder="Username *" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-bold" />
+        <input id="teacherLoginPasswordInput" type="password" required placeholder="Password *" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-mono font-bold" />
+        <p id="teacherLoginError" class="text-xs font-bold text-red-600 hidden"></p>
+        <div class="flex justify-end gap-2">
+          <button type="button" onclick="closeModal('teacherLoginModal')" class="px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 cursor-pointer">ሰርዝ</button>
+          <button type="submit" class="px-4 py-2 rounded-xl text-xs font-extrabold bg-emerald-700 text-white cursor-pointer">ውጤቴን እይ</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- EXCEL VIEWER MODAL -->
+  <div id="excelViewerModal" class="fixed inset-0 z-50 hidden bg-slate-950/70 flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-5xl w-full max-h-[90vh] flex flex-col border border-slate-200 shadow-xl overflow-hidden">
+      <div class="px-5 py-4 bg-navyCivic-900 text-white flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <h3 id="excelModalTitle" class="text-sm sm:text-base font-extrabold truncate">Excel Sheet</h3>
+          <p id="excelModalSub" class="text-[11px] text-goldCivic-200 truncate"></p>
+        </div>
+        <button type="button" onclick="closeModal('excelViewerModal')" class="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div id="excelSheetTabs" class="px-5 py-2.5 bg-slate-100 border-b border-slate-200 flex flex-wrap gap-2"></div>
+      <div id="excelTableContainer" class="p-4 overflow-auto flex-1"></div>
+    </div>
+  </div>
+
+  <!-- PDF VIEWER MODAL -->
+  <div id="pdfViewerModal" class="fixed inset-0 z-50 hidden bg-slate-950/70 flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-2xl w-full p-6 border border-slate-200 shadow-xl space-y-4">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <span id="pdfModalMeta" class="text-xs font-extrabold text-goldCivic-600"></span>
+          <h3 id="pdfModalTitle" class="text-base sm:text-lg font-extrabold text-navyCivic-900 mt-0.5"></h3>
+        </div>
+        <button type="button" onclick="closeModal('pdfViewerModal')" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <p id="pdfModalBody" class="text-xs sm:text-sm text-slate-700 whitespace-pre-line bg-slate-50 p-4 rounded-2xl border border-slate-200"></p>
+      <div class="flex justify-end">
+        <button type="button" onclick="closeModal('pdfViewerModal')" class="px-4 py-2 rounded-xl text-xs font-extrabold bg-navyCivic-900 text-white cursor-pointer">ዝጋ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SHARE LINK MODAL -->
+  <div id="shareLinkModal" class="fixed inset-0 z-50 hidden bg-slate-950/70 flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 border border-slate-200 shadow-xl space-y-4">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h3 class="text-base font-extrabold text-navyCivic-900">የድረ-ገጹን ሊንክ ያጋሩ (Share Portal Link)</h3>
+          <p id="shareLinkHint" class="text-xs text-slate-500 mt-0.5"></p>
+        </div>
+        <button type="button" onclick="closeModal('shareLinkModal')" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div class="flex gap-2">
+        <input id="shareUrlInput" type="text" readonly class="flex-1 px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-mono" />
+        <button type="button" onclick="copyShareUrl()" class="px-4 py-2 rounded-xl text-xs font-extrabold bg-navyCivic-900 text-white cursor-pointer">Copy</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const MASTER_ADMIN_PASSWORD = String.fromCharCode(87, 111, 49, 50, 49, 57, 50, 49);
+    const ETHIOPIAN_YEARS = ['2018', '2019', '2020', '2021', '2022'];
+
+    const ETHIOPIAN_QUARTERS = [
+      { code: 'Q1', am: '1ኛ ሩብ ዓመት (Q1)', en: '1st Quarter (Q1)' },
+      { code: 'Q2', am: '2ኛ ሩብ ዓመት (Q2)', en: '2nd Quarter (Q2)' },
+      { code: 'Q3', am: '3ኛ ሩብ ዓመት (Q3)', en: '3rd Quarter (Q3)' },
+      { code: 'Q4', am: '4ኛ ሩብ ዓመት (Q4)', en: '4th Quarter (Q4)' }
+    ];
+
+    const ETHIOPIAN_MONTHS = [
+      { code: '01', am: 'መስከረም', en: 'Meskerem' },
+      { code: '02', am: 'ጥቅምት', en: 'Tikimt' },
+      { code: '03', am: 'ኅዳር', en: 'Hidar' },
+      { code: '04', am: 'ታኅሣሥ', en: 'Tahsas' },
+      { code: '05', am: 'ጥር', en: 'Tir' },
+      { code: '06', am: 'የካቲት', en: 'Yekatit' },
+      { code: '07', am: 'መጋቢት', en: 'Megabit' },
+      { code: '08', am: 'ሚያዝያ', en: 'Miazia' },
+      { code: '09', am: 'ግንቦት', en: 'Ginbot' },
+      { code: '10', am: 'ሰኔ', en: 'Sene' },
+      { code: '11', am: 'ሐምሌ', en: 'Hamle' },
+      { code: '12', am: 'ነሐሴ', en: 'Nehase' }
+    ];
+
+    const SCHOOL_CYCLE_OPTIONS = [
+      { value: '1-6', am: '1-6 (1ኛ ደረጃ - 20 መምህራን)', en: '1-6 (20 Teachers)' },
+      { value: '1-8', am: '1-8 (ሙሉ 1ኛ ደረጃ - 60 መምህራን)', en: '1-8 (60 Teachers)' },
+      { value: '9-12', am: '9-12 (2ኛ ደረጃ - 120 መምህራን)', en: '9-12 (120 Teachers)' },
+      { value: 'Pre-Primary', am: 'ቅድመ መደበኛ (Pre-Primary - 10 መምህራን)', en: 'Pre-Primary (10 Teachers)' }
+    ];
+
+    const EXACT_40_SCHOOLS = [
+      'አበያ', 'ሮሜ', 'ዳለቲ', 'ርቅቻ', 'ደነባ', 'አለምገና', 'ሰሌላ', 'ድሬ', 'ኢጉ', 'ኤ/ማርያም',
+      'ወሌ', 'ኤ/ቁበቲ', 'ጎ/ደጋ', 'ጎ/ቆላ', 'ዳዎ', 'ሞጋ', 'ቀርሳ', 'ዋዩ', 'እድገት', 'ጋመኛ',
+      'ሰላም', 'ሙከሳራ', 'ወርዩ', 'ሞትበግሬ', 'ዳራ', 'ገረገንብ', 'ጋሞ', 'ሲ/ር', 'ኢተያ', 'መጥርያ',
+      'ሰኬ', 'አለዮ', 'ሞተለሚ', 'ሰንከታ', 'ውቅር', 'ታ/ዋሻ', 'መ/አምባ', 'ሲ/ር 2ኛ', 'አ/ካርል', 'ደነባ 2ኛ'
+    ];
+
+    const STORAGE_KEYS = {
+      LANG: 'sdw_clean_lang',
+      YEAR: 'sdw_clean_year',
+      SCHOOLS: 'sdw_clean_schools_v2',
+      FEEDBACKS: 'sdw_clean_feedbacks',
+      POSTS: 'sdw_clean_posts',
+      TEACHER_RECORDS: 'sdw_clean_teacher_records',
+      SCHOOL_RANKS: 'sdw_clean_school_ranks',
+      TEAM_PASSWORDS: 'sdw_clean_team_passwords'
+    };
+
+    const DEFAULT_TEAM_PASSWORDS = {
+      'head-office': 'HO2018',
+      'inspection': 'IN2018',
+      'curriculum': 'CU2018',
+      'planning': 'PL2018',
+      'merisu': 'ME2018',
+      'licensing': 'LI2018'
+    };
+
+    const DEPARTMENTS = [
+      { id: 'head-office', number: '1', nameAm: 'የፅህፈት ቤት ሀላፊ', nameEn: 'Office Head', descAm: 'ሀ. ወርሃዊ PDF ግብረ መልስ • ለ. ወርሃዊ እና ሩብ ዓመት የት/ቤቶች ደረጃ', descEn: 'a. Monthly PDF • b. Monthly & Quarterly School Ranks', hasInspectionPortal: false, hasTeacherPortal: false },
+      { id: 'inspection', number: '2', nameAm: 'ኢንስፔክሽን ቡድን', nameEn: 'Inspection Team', descAm: 'ሀ. ወርሃዊ PDF • ለ. 40 ት/ቤቶች ውጤት/Excel እና ደረጃ (ያለምንም ኮድ በነጻ)', descEn: 'a. Monthly PDF • b. 40 Schools Result/Excel & Ranks (Free Open View)', hasInspectionPortal: true, hasTeacherPortal: false },
+      { id: 'curriculum', number: '3', nameAm: 'ስረዓተ-ትምህርት ቡድን', nameEn: 'Curriculum Team', descAm: 'ሀ. ወርሃዊ PDF ግብረ መልስ • ለ. ወርሃዊ እና ሩብ ዓመት የት/ቤቶች ደረጃ', descEn: 'a. Monthly PDF • b. Monthly & Quarterly School Ranks', hasInspectionPortal: false, hasTeacherPortal: false },
+      { id: 'planning', number: '4', nameAm: 'ዕቅድ ዝግጅት ቡድን', nameEn: 'Planning & Preparation Team', descAm: 'ሀ. ወርሃዊ PDF ግብረ መልስ • ለ. ወርሃዊ እና ሩብ ዓመት የት/ቤቶች ደረጃ', descEn: 'a. Monthly PDF • b. Monthly & Quarterly School Ranks', hasInspectionPortal: false, hasTeacherPortal: false },
+      { id: 'merisu', number: '5', nameAm: 'መርሱ ቡድን', nameEn: 'MERISU Team', descAm: 'ሀ. ወርሃዊ PDF • ለ. የት/ቤቶች ደረጃ እና የመምህራን ውጤት/ሰነድ', descEn: 'a. Monthly PDF • b. School Ranks & Teacher Results/Docs', hasInspectionPortal: false, hasTeacherPortal: true },
+      { id: 'licensing', number: '6', nameAm: 'ሙያፍቃድና እድሳት ቡድን', nameEn: 'Professional Licensing & Renewal Team', descAm: 'ሀ. ወርሃዊ PDF • ለ. የት/ቤቶች ደረጃ እና የመምህራን ውጤት/ሰነድ', descEn: 'a. Monthly PDF • b. School Ranks & Teacher Results/Docs', hasInspectionPortal: false, hasTeacherPortal: true }
+    ];
+
+    function escapeHtml(str) {
+      return String(str == null ? '' : str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function refreshIcons() {
+      if (window.lucide && typeof window.lucide.createIcons === 'function') {
+        try {
+          window.lucide.createIcons();
+        } catch (e) {}
+      }
+    }
+
+    function formatEthiopianYear(yr, isAm) {
+      return isAm ? `${yr} ዓ.ም` : `${yr} E.C.`;
+    }
+
+    function getCycleTeacherCapacity(cycle) {
+      if (cycle === '1-6') return 20;
+      if (cycle === '9-12') return 120;
+      if (cycle === 'Pre-Primary') return 10;
+      return 60;
+    }
+
+    function getSchoolTeachersForSlot(deptId, year, schoolId, slotIndex) {
+      const schoolRecords = state.teacherRecords.filter(
+        (tr) => tr.deptId === deptId && tr.year === year && tr.schoolId === schoolId
+      );
+      if (Number.isInteger(slotIndex) && slotIndex >= 0) {
+        const bySlot = schoolRecords.find((tr) => Number(tr.slotNumber) === slotIndex + 1);
+        if (bySlot) return bySlot;
+      }
+      return schoolRecords[slotIndex] || null;
+    }
+
+    function createInitialSchools() {
+      return EXACT_40_SCHOOLS.map((name, idx) => {
+        const num = idx + 1;
+        const code = `SDW${String(num).padStart(2, '0')}`;
+        const level = num === 40 ? '9-12' : num % 4 === 0 ? '1-6' : '1-8';
+        return {
+          id: `school-${code.toLowerCase()}`,
+          orderNumber: num,
+          nameAm: name,
+          code,
+          level,
+          releasedByYear: {}
+        };
+      });
+    }
+
+    function createInitialFeedbacks() {
+      return [
+        {
+          id: 'fb-init-1',
+          deptId: 'inspection',
+          year: '2022',
+          monthCode: '01',
+          titleAm: 'የመስከረም ወር የትምህርት ቤቶች ኢንስፔክሽን ግብረ መልስ',
+          summaryAm: 'የትምህርት ቤቶች የመማር ማስተማር ዝግጅት እና የክፍል ውስጥ ምልከታ ማጠቃለያ ሪፖርት።'
+        }
+      ];
+    }
+
+    function createInitialPosts() {
+      return [
+        {
+          id: 'post-init-1',
+          deptId: 'ALL',
+          year: '2022',
+          titleAm: 'እንኳን ወደ ሲያደብርና ዋዩ ወረዳ ትምህርት ፅ/ቤት ዲጂታል ፖርታል በደህና መጡ',
+          titleEn: 'Welcome to Siyadebirnawayu Education Office Digital Portal',
+          bodyAm: 'የ6ቱ የሥራ ክፍሎች ወርሃዊ የሪፖርት ግብረ መልሶች፣ የትምህርት ቤቶች ወርሃዊ እና ሩብ ዓመት ደረጃዎች፣ የ40 ትምህርት ቤቶች ውጤት (ያለምንም ኮድ በነጻ) እና የመምህራን መረጃ እዚህ ይገኛሉ።',
+          bodyEn: 'Access monthly report feedbacks across all 6 departments, monthly and quarterly school rankings, 40 schools inspection results (free open access without any code), and teacher records.'
+        }
+      ];
+    }
+
+    function loadSchoolsFromStorage() {
+      const defaults = createInitialSchools();
+      const defaultByOrder = new Map(defaults.map((s) => [s.orderNumber, s]));
+      try {
+        const raw = localStorage.getItem(STORAGE_KEYS.SCHOOLS);
+        if (!raw) return defaults;
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed) || parsed.length === 0) return defaults;
+
+        const merged = parsed.map((item, idx) => {
+          const ord = Number(item.orderNumber) || idx + 1;
+          const canon = defaultByOrder.get(ord);
+          const code = canon ? canon.code : (item.code || `SDW${String(ord).padStart(2, '0')}`);
+          return {
+            ...item,
+            id: canon ? canon.id : (item.id || `school-${code.toLowerCase()}`),
+            orderNumber: ord,
+            nameAm: canon ? canon.nameAm : String(item.nameAm || '').trim(),
+            code,
+            level: item.level || (canon ? canon.level : '1-8'),
+            releasedByYear: item.releasedByYear && typeof item.releasedByYear === 'object' ? item.releasedByYear : {}
+          };
+        });
+
+        defaultByOrder.forEach((canon, ord) => {
+          if (!merged.some((m) => Number(m.orderNumber) === ord)) {
+            merged.push(canon);
+          }
+        });
+
+        return merged.sort((a, b) => Number(a.orderNumber) - Number(b.orderNumber));
+      } catch (e) {
+        return defaults;
+      }
+    }
+
+    function loadJson(key, fallbackFn) {
+      try {
+        const raw = localStorage.getItem(key);
+        if (!raw) return fallbackFn();
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : fallbackFn();
+      } catch (e) {
+        return fallbackFn();
+      }
+    }
+
+    function saveJson(key, val) {
+      try {
+        localStorage.setItem(key, JSON.stringify(val));
+      } catch (e) {
+        // Continue to cloud sync even if local storage quota is reached
+      }
+      if (typeof window.pushPortalStateToCloud === 'function') {
+        window.pushPortalStateToCloud();
+      }
+      return true;
+    }
+
+    function loadTeamPasswords() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEYS.TEAM_PASSWORDS);
+        if (!raw) return { ...DEFAULT_TEAM_PASSWORDS };
+        const parsed = JSON.parse(raw);
+        return { ...DEFAULT_TEAM_PASSWORDS, ...(parsed && typeof parsed === 'object' ? parsed : {}) };
+      } catch (e) {
+        return { ...DEFAULT_TEAM_PASSWORDS };
+      }
+    }
+
+    const savedYr = localStorage.getItem(STORAGE_KEYS.YEAR);
+    const state = {
+      lang: localStorage.getItem(STORAGE_KEYS.LANG) || 'am',
+      activeYear: ETHIOPIAN_YEARS.includes(savedYr) ? savedYr : '2022',
+      activeView: 'overview',
+      activeDeptId: 'inspection',
+      adminTab: 'release-rank',
+      isAdminAuthenticated: false,
+      adminRole: null,
+      teamPasswords: loadTeamPasswords(),
+      schools: loadSchoolsFromStorage(),
+      feedbacks: loadJson(STORAGE_KEYS.FEEDBACKS, createInitialFeedbacks),
+      posts: loadJson(STORAGE_KEYS.POSTS, createInitialPosts),
+      teacherRecords: loadJson(STORAGE_KEYS.TEACHER_RECORDS, () => []),
+      schoolRanks: loadJson(STORAGE_KEYS.SCHOOL_RANKS, () => []),
+      postsScope: 'ALL_OFFICE',
+      schoolSearch: '',
+      schoolCycleFilter: 'ALL',
+      pdfMonthFilter: 'ALL',
+      rankPeriodTypeFilter: 'ALL',
+      rankPeriodCodeFilter: 'ALL',
+      selectedAdminSchoolId: 'school-sdw01',
+      selectedTeacherSchoolId: 'school-sdw01',
+      activeMerisuClickedSchoolId: '',
+      authenticatedTeacherUsername: '',
+      pendingReleaseExcelName: '',
+      pendingReleaseExcelSheets: null,
+      pendingTeacherPdfName: '',
+      pendingTeacherPdfDataUrl: '',
+      pendingTeacherPhotoName: '',
+      pendingTeacherPhotoDataUrl: '',
+      merisuBulkTeacherDept: 'merisu'
+    };
+
+    window.buildPortalSnapshotPayload = function () {
+      return {
+        updatedAt: Date.now(),
+        schools: state.schools,
+        feedbacks: state.feedbacks,
+        posts: state.posts,
+        teacherRecords: state.teacherRecords,
+        schoolRanks: state.schoolRanks,
+        teamPasswords: state.teamPasswords
+      };
+    };
+
+    window.applyRemotePortalState = function (remote) {
+      if (!remote || typeof remote !== 'object') return;
+      if (Array.isArray(remote.schools) && remote.schools.length > 0) {
+        state.schools = remote.schools;
+        try { localStorage.setItem(STORAGE_KEYS.SCHOOLS, JSON.stringify(state.schools)); } catch (e) {}
+      }
+      if (Array.isArray(remote.feedbacks)) {
+        state.feedbacks = remote.feedbacks;
+        try { localStorage.setItem(STORAGE_KEYS.FEEDBACKS, JSON.stringify(state.feedbacks)); } catch (e) {}
+      }
+      if (Array.isArray(remote.posts)) {
+        state.posts = remote.posts;
+        try { localStorage.setItem(STORAGE_KEYS.POSTS, JSON.stringify(state.posts)); } catch (e) {}
+      }
+      if (Array.isArray(remote.teacherRecords)) {
+        state.teacherRecords = remote.teacherRecords;
+        try { localStorage.setItem(STORAGE_KEYS.TEACHER_RECORDS, JSON.stringify(state.teacherRecords)); } catch (e) {}
+      }
+      if (Array.isArray(remote.schoolRanks)) {
+        state.schoolRanks = remote.schoolRanks;
+        try { localStorage.setItem(STORAGE_KEYS.SCHOOL_RANKS, JSON.stringify(state.schoolRanks)); } catch (e) {}
+      }
+      if (remote.teamPasswords && typeof remote.teamPasswords === 'object') {
+        state.teamPasswords = { ...DEFAULT_TEAM_PASSWORDS, ...remote.teamPasswords };
+        try { localStorage.setItem(STORAGE_KEYS.TEAM_PASSWORDS, JSON.stringify(state.teamPasswords)); } catch (e) {}
+      }
+      renderSidebar();
+      renderMainContent();
+    };
+
+    function showToast(msg) {
+      const el = document.getElementById('toastBanner');
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
+    }
+
+    function openModal(id) {
+      const el = document.getElementById(id);
+      if (el) el.classList.remove('hidden');
+      refreshIcons();
+    }
+
+    function closeModal(id) {
+      const el = document.getElementById(id);
+      if (el) el.classList.add('hidden');
+    }
+
+    function toggleMobileSidebar() {
+      const drawer = document.getElementById('sidebarDrawer');
+      const backdrop = document.getElementById('mobileSidebarBackdrop');
+      if (!drawer) return;
+      const isClosed = drawer.classList.contains('-translate-x-full');
+      if (isClosed) {
+        drawer.classList.remove('-translate-x-full');
+        if (backdrop) backdrop.classList.remove('hidden');
+      } else {
+        closeMobileSidebar();
+      }
+    }
+
+    function closeMobileSidebar() {
+      const drawer = document.getElementById('sidebarDrawer');
+      const backdrop = document.getElementById('mobileSidebarBackdrop');
+      if (drawer) drawer.classList.add('-translate-x-full');
+      if (backdrop) backdrop.classList.add('hidden');
+    }
+
+    function canAdminManageDept(deptId) {
+      if (!state.isAdminAuthenticated) return false;
+      if (state.adminRole === 'SUPER') return true;
+      return state.adminRole === deptId;
+    }
+
+    function getManagedDepartmentsForAdmin() {
+      if (!state.isAdminAuthenticated) return [];
+      if (state.adminRole === 'SUPER') return DEPARTMENTS;
+      return DEPARTMENTS.filter((d) => d.id === state.adminRole);
+    }
+
+    function populateYearSelects() {
+      const isAm = state.lang === 'am';
+      const headerSel = document.getElementById('headerYearSelect');
+      if (headerSel) {
+        headerSel.innerHTML = ETHIOPIAN_YEARS.map(
+          (y) => `<option value="${y}" ${state.activeYear === y ? 'selected' : ''}>${escapeHtml(formatEthiopianYear(y, isAm))}</option>`
+        ).join('');
+      }
+    }
+
+    function setActiveEthiopianYear(yr) {
+      if (!ETHIOPIAN_YEARS.includes(yr)) return;
+      state.activeYear = yr;
+      localStorage.setItem(STORAGE_KEYS.YEAR, yr);
+      populateYearSelects();
+      renderMainContent();
+    }
+
+    function setLanguage(lang) {
+      state.lang = lang === 'en' ? 'en' : 'am';
+      localStorage.setItem(STORAGE_KEYS.LANG, state.lang);
+      updateLangButtons();
+      populateYearSelects();
+      renderSidebar();
+      renderMainContent();
+    }
+
+    function updateLangButtons() {
+      const isAm = state.lang === 'am';
+      const amBtn = document.getElementById('langAmBtn');
+      const enBtn = document.getElementById('langEnBtn');
+      if (amBtn) amBtn.className = `px-2 sm:px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer ${isAm ? 'bg-goldCivic-500 text-navyCivic-950' : 'text-slate-300'}`;
+      if (enBtn) enBtn.className = `px-2 sm:px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer ${!isAm ? 'bg-goldCivic-500 text-navyCivic-950' : 'text-slate-300'}`;
+
+      const tBtn = document.getElementById('headerTeacherBtnLabel');
+      const sBtn = document.getElementById('headerShareBtnLabel');
+      const aBtn = document.getElementById('headerAdminBtnLabel');
+      if (tBtn) tBtn.textContent = isAm ? 'መምህር' : 'Teacher';
+      if (sBtn) sBtn.textContent = isAm ? 'ሊንክ አጋራ' : 'Share';
+      if (aBtn) aBtn.textContent = isAm ? 'አስተዳዳሪ' : 'Admin';
+
+      const banner = document.getElementById('adminSessionBanner');
+      if (banner) banner.classList.toggle('hidden', !state.isAdminAuthenticated);
+      if (state.isAdminAuthenticated) {
+        const roleBadge = document.getElementById('adminSessionRoleBadge');
+        if (roleBadge) {
+          if (state.adminRole === 'SUPER') {
+            roleBadge.textContent = isAm ? 'ዋና አስተዳዳሪ (Super Admin — ሁሉም ክፍሎች)' : 'Super Admin Active (All Teams)';
+          } else {
+            const d = DEPARTMENTS.find((x) => x.id === state.adminRole);
+            roleBadge.textContent = isAm
+              ? `የክፍል አስተዳዳሪ፡ ${d ? `${d.number}. ${d.nameAm}` : ''}`
+              : `Team Admin: ${d ? `${d.number}. ${d.nameEn}` : ''}`;
+          }
+        }
+      }
+      const quickAdd = document.getElementById('quickAddPostBtn');
+      if (quickAdd) quickAdd.classList.toggle('hidden', !state.isAdminAuthenticated);
+    }
+
+    function selectOverviewView() {
+      state.activeView = 'overview';
+      state.postsScope = 'ALL_OFFICE';
+      closeMobileSidebar();
+      renderSidebar();
+      renderMainContent();
+    }
+
+    function selectDepartment(deptId) {
+      state.activeView = 'department';
+      state.activeDeptId = deptId;
+      state.postsScope = 'CURRENT_DEPT';
+      state.pdfMonthFilter = 'ALL';
+      state.rankPeriodTypeFilter = 'ALL';
+      state.rankPeriodCodeFilter = 'ALL';
+      closeMobileSidebar();
+      renderSidebar();
+      renderMainContent();
+    }
+
+    function openAdminPortal() {
+      if (!state.isAdminAuthenticated) {
+        document.getElementById('adminLoginError')?.classList.add('hidden');
+        openModal('adminLoginModal');
+        return;
+      }
+      state.activeView = 'admin';
+      renderSidebar();
+      renderMainContent();
+    }
+
+    function renderSidebar() {
+      const isAm = state.lang === 'am';
+      const overviewBtn = document.getElementById('overviewNavBtn');
+      const overviewBadge = document.getElementById('overviewPostsBadge');
+      const isOverviewActive = state.activeView === 'overview';
+
+      if (overviewBtn) {
+        overviewBtn.className = `w-full text-left rounded-2xl p-3 transition border cursor-pointer flex items-center justify-between gap-2 ${
+          isOverviewActive
+            ? 'bg-navyCivic-900 text-white border-navyCivic-900 shadow-sm'
+            : 'bg-goldCivic-100/70 text-navyCivic-900 border-goldCivic-400/50 hover:bg-goldCivic-100'
+        }`;
+      }
+      if (overviewBadge) {
+        overviewBadge.textContent = String(state.posts.length);
+        overviewBadge.className = `text-[11px] font-extrabold px-2 py-0.5 rounded-full shrink-0 ${
+          isOverviewActive ? 'bg-goldCivic-500 text-navyCivic-950' : 'bg-white text-navyCivic-900'
+        }`;
+      }
+
+      const listEl = document.getElementById('sidebarDeptList');
+      if (!listEl) return;
+
+      listEl.innerHTML = DEPARTMENTS.map((dept) => {
+        const isActive = state.activeView === 'department' && state.activeDeptId === dept.id;
+        const title = isAm ? `${dept.number}. ${dept.nameAm}` : `${dept.number}. ${dept.nameEn}`;
+        const sub = isAm ? dept.descAm : dept.descEn;
+
+        return `
+          <button
+            type="button"
+            onclick="selectDepartment('${dept.id}')"
+            class="w-full text-left rounded-2xl p-3 transition border cursor-pointer flex items-start justify-between gap-2 ${
+              isActive
+                ? 'bg-navyCivic-900 text-white border-navyCivic-900 shadow-sm'
+                : 'bg-slate-50 text-slate-800 border-slate-200/70 hover:bg-slate-100'
+            }"
+          >
+            <div class="min-w-0">
+              <div class="text-xs sm:text-sm font-extrabold leading-snug truncate">${escapeHtml(title)}</div>
+              <div class="text-[11px] mt-0.5 truncate ${isActive ? 'text-goldCivic-200' : 'text-slate-500'}">
+                ${escapeHtml(sub)}
+              </div>
+            </div>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function renderAnnouncementsBoard() {
+      const isAm = state.lang === 'am';
+      const grid = document.getElementById('announcementsGrid');
+      if (!grid) return;
+
+      let list = [...state.posts];
+      if (state.postsScope === 'CURRENT_DEPT' && state.activeView === 'department') {
+        list = list.filter((p) => p.deptId === 'ALL' || p.deptId === state.activeDeptId);
+      }
+
+      if (list.length === 0) {
+        grid.innerHTML = `<p class="text-xs sm:text-sm text-slate-500 col-span-full">${isAm ? 'ምንም ማስታወቂያ አልተለጠፈም።' : 'No announcements posted yet.'}</p>`;
+        return;
+      }
+
+      grid.innerHTML = list.map((p) => {
+        const dept = DEPARTMENTS.find((x) => x.id === p.deptId);
+        const badge = dept ? `${dept.number}. ${isAm ? dept.nameAm : dept.nameEn}` : (isAm ? 'አጠቃላይ ፅ/ቤት' : 'All Office');
+        const canDel = state.isAdminAuthenticated && (state.adminRole === 'SUPER' || p.deptId === state.adminRole);
+        return `
+          <article class="rounded-2xl border border-slate-200 bg-slate-50 p-4 flex flex-col justify-between gap-2.5">
+            <div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-navyCivic-900 text-white">${escapeHtml(badge)}</span>
+                ${
+                  canDel
+                    ? `<button type="button" onclick="confirmDeletePost('${p.id}')" class="text-xs font-bold text-red-600 hover:underline cursor-pointer">${isAm ? 'ሰርዝ' : 'Delete'}</button>`
+                    : ''
+                }
+              </div>
+              <h3 class="text-sm sm:text-base font-extrabold text-slate-900 mt-2">${escapeHtml(isAm ? (p.titleAm || p.titleEn) : (p.titleEn || p.titleAm))}</h3>
+              <p class="text-xs sm:text-sm text-slate-600 mt-1 whitespace-pre-line">${escapeHtml(isAm ? (p.bodyAm || p.bodyEn) : (p.bodyEn || p.bodyAm))}</p>
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    function renderMainContent() {
+      renderAnnouncementsBoard();
+      const container = document.getElementById('mainContentContainer');
+      if (!container) return;
+
+      if (state.activeView === 'admin' && state.isAdminAuthenticated) {
+        container.innerHTML = renderAdminHtml();
+        attachAdminFormListeners();
+        refreshIcons();
+        return;
+      }
+
+      if (state.activeView === 'overview') {
+        const isAm = state.lang === 'am';
+        container.innerHTML = `
+          <section class="bg-white rounded-3xl border border-slate-200 p-4 sm:p-6 space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200">
+              <div>
+                <div class="text-[11px] font-extrabold uppercase tracking-wider text-goldCivic-600">
+                  ${isAm ? 'የወረዳው አደረጃጀት' : 'District Education Structure'}
+                </div>
+                <h2 class="text-base sm:text-xl font-extrabold text-navyCivic-900 mt-0.5">
+                  ${isAm ? 'የሥራ ክፍሎችን ይምረጡ (6 Departments)' : 'Select a Department (6 Teams)'}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onclick="selectDepartment('inspection')"
+                class="self-start sm:self-auto px-4 py-2 rounded-xl text-xs font-extrabold bg-navyCivic-900 text-white cursor-pointer"
+              >
+                ${isAm ? 'ወደ 40 ት/ቤቶች ውጤት ግባ →' : '40 Schools Results →'}
+              </button>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              ${DEPARTMENTS.map((dept) => {
+                const rankCount = state.schoolRanks.filter((r) => r.deptId === dept.id && r.year === state.activeYear).length;
+                const pdfCount = state.feedbacks.filter((f) => f.deptId === dept.id && f.year === state.activeYear).length;
+                return `
+                  <div class="rounded-2xl border border-slate-200 bg-slate-50 p-4 flex flex-col justify-between gap-3">
+                    <div>
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-navyCivic-900 text-white">${dept.number}</span>
+                        <span class="text-[11px] font-bold text-slate-600">${rankCount} ${isAm ? 'ደረጃ' : 'Ranks'} • ${pdfCount} PDF</span>
+                      </div>
+                      <h3 class="text-sm sm:text-base font-extrabold text-slate-900 mt-2">${escapeHtml(isAm ? dept.nameAm : dept.nameEn)}</h3>
+                      <p class="text-xs text-slate-600 mt-1">${escapeHtml(isAm ? dept.descAm : dept.descEn)}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onclick="selectDepartment('${dept.id}')"
+                      class="w-full py-2 px-3 rounded-xl text-xs font-extrabold bg-white border border-slate-300 text-navyCivic-900 hover:bg-navyCivic-900 hover:text-white transition cursor-pointer"
+                    >
+                      ${isAm ? 'ክፍሉን ክፈት' : 'Open Department'}
+                    </button>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </section>
+        `;
+        refreshIcons();
+        return;
+      }
+
+      const dept = DEPARTMENTS.find((d) => d.id === state.activeDeptId) || DEPARTMENTS[0];
+      const isAm = state.lang === 'am';
+      const yr = state.activeYear;
+
+      const deptFeedbacks = state.feedbacks.filter(
+        (f) => f.deptId === dept.id && f.year === yr && (state.pdfMonthFilter === 'ALL' || f.monthCode === state.pdfMonthFilter)
+      );
+
+      let schoolsHtml = '';
+      if (dept.hasInspectionPortal) {
+        const filteredSchools = state.schools.filter((s) => {
+          if (state.schoolCycleFilter !== 'ALL' && s.level !== state.schoolCycleFilter) return false;
+          if (state.schoolSearch.trim()) {
+            const q = state.schoolSearch.trim().toLowerCase();
+            if (!s.nameAm.toLowerCase().includes(q) && !String(s.orderNumber).includes(q)) return false;
+          }
+          return true;
+        });
+
+        schoolsHtml = `
+          <section class="bg-white rounded-3xl border border-slate-200 p-4 sm:p-6 space-y-4">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-200">
+              <div>
+                <div class="text-[11px] font-extrabold uppercase tracking-wider text-emerald-700">
+                  ${isAm ? 'የ40 ትምህርት ቤቶች የኢንስፔክሽን ውጤት እና Excel — ያለምንም ኮድ በነጻ ክፍት' : '40 Schools Inspection Results & Excel — Free Open Access (No Code)'}
+                </div>
+                <h2 class="text-base sm:text-lg font-extrabold text-navyCivic-900 mt-0.5">
+                  ${isAm ? `የ${formatEthiopianYear(yr, true)} ትምህርት ቤቶች (${filteredSchools.length})` : `${formatEthiopianYear(yr, false)} Schools (${filteredSchools.length})`}
+                </h2>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value="${escapeHtml(state.schoolSearch)}"
+                  oninput="state.schoolSearch = this.value; renderMainContent();"
+                  placeholder="${isAm ? 'ት/ቤት ፈልግ...' : 'Search school...'}"
+                  class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold"
+                />
+                <select
+                  onchange="state.schoolCycleFilter = this.value; renderMainContent();"
+                  class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold"
+                >
+                  <option value="ALL" ${state.schoolCycleFilter === 'ALL' ? 'selected' : ''}>${isAm ? 'ሁሉም ሳይክሎች' : 'All Cycles'}</option>
+                  ${SCHOOL_CYCLE_OPTIONS.map((c) => `<option value="${escapeHtml(c.value)}" ${state.schoolCycleFilter === c.value ? 'selected' : ''}>${escapeHtml(c.value)}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+
+            <div class="overflow-x-auto rounded-2xl border border-slate-200">
+              <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                <thead>
+                  <tr class="bg-navyCivic-900 text-white text-xs">
+                    <th class="py-3 px-3">#</th>
+                    <th class="py-3 px-3">${isAm ? 'ትምህርት ቤት' : 'School'}</th>
+                    <th class="py-3 px-3">${isAm ? 'ሳይክል' : 'Cycle'}</th>
+                    <th class="py-3 px-3">${isAm ? 'ግብዓት (Input)' : 'Input'}</th>
+                    <th class="py-3 px-3">${isAm ? 'ሂደት (Process)' : 'Process'}</th>
+                    <th class="py-3 px-3">${isAm ? 'ውጤት (Output)' : 'Output'}</th>
+                    <th class="py-3 px-3">${isAm ? 'አማካይ (Average)' : 'Average'}</th>
+                    <th class="py-3 px-3">${isAm ? 'ደረጃ (Rank)' : 'Rank'}</th>
+                    <th class="py-3 px-3 text-right">${isAm ? 'ድርጊት' : 'Action'}</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-200">
+                  ${filteredSchools.map((s) => {
+                    const rel = s.releasedByYear ? s.releasedByYear[yr] : null;
+                    return `
+                      <tr class="hover:bg-slate-50">
+                        <td class="py-2.5 px-3 font-bold">${s.orderNumber}</td>
+                        <td class="py-2.5 px-3 font-extrabold text-slate-900">${escapeHtml(s.nameAm)}</td>
+                        <td class="py-2.5 px-3 text-xs font-bold text-slate-600">${escapeHtml(s.level)}</td>
+                        <td class="py-2.5 px-3 font-bold tabular-nums">${rel && rel.inputScore !== '' && rel.inputScore != null ? escapeHtml(rel.inputScore) : '-'}</td>
+                        <td class="py-2.5 px-3 font-bold tabular-nums">${rel && rel.processScore !== '' && rel.processScore != null ? escapeHtml(rel.processScore) : '-'}</td>
+                        <td class="py-2.5 px-3 font-bold tabular-nums">${rel && rel.outputScore !== '' && rel.outputScore != null ? escapeHtml(rel.outputScore) : '-'}</td>
+                        <td class="py-2.5 px-3 font-extrabold text-emerald-800 tabular-nums">
+                          ${
+                            !rel
+                              ? '-'
+                              : `${escapeHtml(rel.overallScore != null && rel.overallScore !== '' ? rel.overallScore : '')}${rel.overallScore !== '' && rel.overallScore != null ? '%' : ''}`
+                          }
+                        </td>
+                        <td class="py-2.5 px-3 font-extrabold text-navyCivic-900 tabular-nums">
+                          ${rel && rel.rank ? escapeHtml(rel.rank) : '-'}
+                        </td>
+                        <td class="py-2.5 px-3 text-right">
+                          <div class="inline-flex items-center gap-1.5">
+                            ${
+                              rel
+                                ? `<button type="button" onclick="openExcelViewerModal('${s.id}', '${yr}')" class="px-2.5 py-1.5 rounded-xl text-xs font-extrabold bg-navyCivic-900 text-white cursor-pointer">${isAm ? 'Excel / ውጤት እይ' : 'View Excel'}</button>`
+                                : ''
+                            }
+                            ${
+                              canAdminManageDept('inspection')
+                                ? `<button type="button" onclick="jumpAdminToSchoolRelease('${s.id}', '${yr}')" class="px-2.5 py-1.5 rounded-xl text-xs font-extrabold bg-goldCivic-500 text-navyCivic-950 cursor-pointer">${isAm ? 'አውጣ' : 'Release'}</button>`
+                                : ''
+                            }
+                          </div>
+                        </td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        `;
+      }
+
+      let teacherPortalHtml = '';
+      if (dept.hasTeacherPortal) {
+        teacherPortalHtml = renderDepartmentTeacherPortalHtml(dept, yr, isAm);
+      }
+
+      const rankingSectionHtml = renderDepartmentRankingSectionHtml(dept, yr, isAm);
+
+      container.innerHTML = `
+        <section class="bg-white rounded-3xl border border-slate-200 p-4 sm:p-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <div class="text-xs font-extrabold text-goldCivic-600">${escapeHtml(formatEthiopianYear(yr, isAm))}</div>
+              <h1 class="text-lg sm:text-2xl font-extrabold text-navyCivic-900 mt-0.5">${escapeHtml(`${dept.number}. ${isAm ? dept.nameAm : dept.nameEn}`)}</h1>
+              <p class="text-xs sm:text-sm text-slate-600 mt-1">${escapeHtml(isAm ? dept.descAm : dept.descEn)}</p>
+            </div>
+            <div class="flex items-center gap-2 self-start">
+              ${
+                canAdminManageDept(dept.id)
+                  ? `<button type="button" onclick="jumpAdminToDeptRank('${dept.id}', '${yr}')" class="px-3 py-2 rounded-xl text-xs font-extrabold bg-goldCivic-500 hover:bg-goldCivic-400 text-navyCivic-950 cursor-pointer">${isAm ? '+ የት/ቤት ደረጃ አውጣ' : '+ Release School Rank'}</button>`
+                  : ''
+              }
+              <select onchange="setActiveEthiopianYear(this.value)" class="px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-extrabold">
+                ${ETHIOPIAN_YEARS.map((y) => `<option value="${y}" ${yr === y ? 'selected' : ''}>${escapeHtml(formatEthiopianYear(y, isAm))}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+        </section>
+
+        ${rankingSectionHtml}
+
+        <section class="bg-white rounded-3xl border border-slate-200 p-4 sm:p-6 space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200">
+            <div>
+              <div class="text-[11px] font-extrabold uppercase tracking-wider text-goldCivic-600">
+                ${isAm ? 'ሀ. ወርሃዊ የሪፖርት ግብረ መልስ (PDF)' : 'a. Monthly Report Feedback (PDF)'}
+              </div>
+              <h2 class="text-base sm:text-lg font-extrabold text-navyCivic-900 mt-0.5">
+                ${isAm ? `የ${formatEthiopianYear(yr, true)} PDF ግብረ መልሶች (${deptFeedbacks.length})` : `${formatEthiopianYear(yr, false)} PDF Feedbacks (${deptFeedbacks.length})`}
+              </h2>
+            </div>
+            <select
+              onchange="state.pdfMonthFilter = this.value; renderMainContent();"
+              class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold self-start sm:self-auto"
+            >
+              <option value="ALL">${isAm ? 'ሁሉም 12 ወራት' : 'All 12 Months'}</option>
+              ${ETHIOPIAN_MONTHS.map((m) => `<option value="${m.code}" ${state.pdfMonthFilter === m.code ? 'selected' : ''}>${m.code}. ${escapeHtml(isAm ? m.am : m.en)}</option>`).join('')}
+            </select>
+          </div>
+
+          ${
+            deptFeedbacks.length === 0
+              ? `<p class="text-xs sm:text-sm text-slate-500">${isAm ? 'በዚህ ዓመት/ወር የተለቀቀ PDF ግብረ መልስ የለም።' : 'No PDF feedback published for this selection.'}</p>`
+              : `
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  ${deptFeedbacks.map((f) => {
+                    const mObj = ETHIOPIAN_MONTHS.find((m) => m.code === f.monthCode);
+                    const mLabel = mObj ? `${mObj.code}. ${isAm ? mObj.am : mObj.en}` : f.monthCode;
+                    return `
+                      <div class="rounded-2xl border border-slate-200 bg-slate-50 p-4 flex flex-col justify-between gap-3">
+                        <div>
+                          <span class="text-[11px] font-extrabold text-goldCivic-600">${escapeHtml(mLabel)} • ${escapeHtml(formatEthiopianYear(f.year, isAm))}</span>
+                          <h3 class="text-sm font-extrabold text-slate-900 mt-1">${escapeHtml(f.titleAm)}</h3>
+                          <p class="text-xs text-slate-600 mt-1 line-clamp-2">${escapeHtml(f.summaryAm || '')}</p>
+                        </div>
+                        <button
+                          type="button"
+                          onclick="openPdfViewerModal('${f.id}')"
+                          class="self-start px-3 py-1.5 rounded-xl text-xs font-extrabold bg-navyCivic-900 text-white cursor-pointer"
+                        >
+                          ${isAm ? 'PDF ግብረ መልስ ክፈት' : 'Open PDF Feedback'}
+                        </button>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              `
+          }
+        </section>
+
+        ${schoolsHtml}
+        ${teacherPortalHtml}
+      `;
+      refreshIcons();
+    }
+
+    function handleMerisuSchoolClick(schoolId) {
+      state.selectedTeacherSchoolId = schoolId;
+      state.activeMerisuClickedSchoolId = schoolId;
+      renderMainContent();
+      const slotSection = document.getElementById('merisuClickedSchoolPanel');
+      if (slotSection) {
+        slotSection.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }
+
+    function renderDepartmentTeacherPortalHtml(dept, yr, isAm) {
+      const authRec = state.authenticatedTeacherUsername
+        ? state.teacherRecords.find((tr) => tr.username.toLowerCase() === state.authenticatedTeacherUsername.toLowerCase())
+        : null;
+
+      const selectedSchool =
+        state.schools.find((s) => s.id === (state.activeMerisuClickedSchoolId || state.selectedTeacherSchoolId)) ||
+        state.schools[0];
+      const cap = selectedSchool ? getCycleTeacherCapacity(selectedSchool.level) : 60;
+      const isMerisuTeam = dept.id === 'merisu';
+      const canEditDeptSlots = canAdminManageDept(dept.id);
+
+      const hasAnyFileForAuth = Boolean(authRec && (authRec.fileDataUrl || authRec.pdfDataUrl || authRec.photoDataUrl));
+      const authFileUrl = authRec ? (authRec.fileDataUrl || authRec.pdfDataUrl || authRec.photoDataUrl || '') : '';
+      const authFileName = authRec
+        ? (authRec.fileName || authRec.pdfName || authRec.photoName || 'teacher-document')
+        : 'teacher-document';
+
+      return `
+        <section class="bg-white rounded-3xl border border-slate-200 p-4 sm:p-6 space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
+            <div>
+              <div class="text-[11px] font-extrabold uppercase tracking-wider text-goldCivic-600">
+                ${isAm ? 'የ40 ትምህርት ቤቶች መምህራን ዝርዝር፣ ውጤት እና ፋይል ማውረጃ' : '40 Schools Teacher List, Manual Results & Free File Download'}
+              </div>
+              <h2 class="text-base sm:text-lg font-extrabold text-navyCivic-900 mt-0.5">
+                ${isAm ? 'የመምህራን ውጤት / ሰነድ መመልከቻ እና ማውረጃ' : 'Teacher Results & Free Document Download'}
+              </h2>
+            </div>
+            <button
+              type="button"
+              onclick="openTeacherLoginModal()"
+              class="self-start sm:self-auto px-4 py-2 rounded-xl text-xs font-extrabold bg-emerald-700 hover:bg-emerald-600 text-white cursor-pointer"
+            >
+              ${isAm ? 'በመምህር መለያ (Username/Password) ግባ' : 'Teacher Credential Login'}
+            </button>
+          </div>
+
+          ${
+            authRec
+              ? `
+                <div class="rounded-2xl border-2 border-emerald-500 bg-emerald-50/70 p-4 space-y-2.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-extrabold text-emerald-900">${isAm ? 'የተረጋገጠ የመምህር ውጤት እና ነጻ ፋይል ማውረጃ' : 'Authenticated Teacher Result & Free File Download'}</span>
+                    <button type="button" onclick="state.authenticatedTeacherUsername = ''; renderMainContent();" class="text-xs font-bold text-red-600 underline cursor-pointer">${isAm ? 'ውጣ' : 'Sign Out'}</button>
+                  </div>
+                  <div class="text-sm font-extrabold text-slate-900">${escapeHtml(authRec.teacherName)} — ${escapeHtml(authRec.schoolName)} (${escapeHtml(formatEthiopianYear(authRec.year, isAm))})</div>
+                  <div class="text-xs sm:text-sm text-slate-800 bg-white/80 p-3 rounded-xl border border-emerald-200">
+                    <span class="font-bold">${isAm ? 'የተመዘገበ ውጤት / ማብራሪያ፡' : 'Manual Result / Notes:'}</span>
+                    <span class="font-extrabold text-emerald-900 ml-1">${escapeHtml(authRec.manualResult || '-')}</span>
+                  </div>
+                  <div class="flex flex-wrap gap-2 pt-1">
+                    ${
+                      hasAnyFileForAuth && authFileUrl
+                        ? `<a href="${authFileUrl}" download="${escapeHtml(authFileName)}" class="px-4 py-2 rounded-xl text-xs font-extrabold bg-emerald-700 hover:bg-emerald-600 text-white inline-flex items-center gap-1.5">
+                            ${isAm ? `ፋይል አውርድ በነጻ (${escapeHtml(authFileName)})` : `Download File Free (${escapeHtml(authFileName)})`}
+                          </a>`
+                        : `<span class="text-xs text-slate-500">${isAm ? 'የተያያዘ ፋይል የለም።' : 'No attached file.'}</span>`
+                    }
+                  </div>
+                </div>
+              `
+              : ''
+          }
+
+          <div class="overflow-x-auto rounded-2xl border border-slate-200">
+            <table class="w-full text-left border-collapse text-xs sm:text-sm">
+              <thead>
+                <tr class="bg-navyCivic-900 text-white text-xs">
+                  <th class="py-2.5 px-3">#</th>
+                  <th class="py-2.5 px-3">${isAm ? 'ትምህርት ቤት (ለመክፈት ይጫኑ)' : 'School (Click to Open)'}</th>
+                  <th class="py-2.5 px-3">${isAm ? 'ሳይክል' : 'Cycle'}</th>
+                  <th class="py-2.5 px-3">${isAm ? 'የመምህራን ብዛት' : 'Teacher Number'}</th>
+                  <th class="py-2.5 px-3">${isAm ? 'የተመዘገቡ' : 'Saved'}</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-200">
+                ${state.schools.map((s) => {
+                  const sCap = getCycleTeacherCapacity(s.level);
+                  const count = state.teacherRecords.filter((tr) => tr.deptId === dept.id && tr.year === yr && tr.schoolId === s.id).length;
+                  const isSelectedRow = selectedSchool && selectedSchool.id === s.id;
+                  return `
+                    <tr
+                      onclick="handleMerisuSchoolClick('${s.id}')"
+                      class="cursor-pointer transition ${isSelectedRow ? 'bg-goldCivic-100/70' : 'hover:bg-slate-50'}"
+                    >
+                      <td class="py-2 px-3 font-bold">${s.orderNumber}</td>
+                      <td class="py-2 px-3 font-extrabold text-navyCivic-900 underline decoration-goldCivic-500/70">${escapeHtml(s.nameAm)}</td>
+                      <td class="py-2 px-3 text-xs font-bold text-slate-600">${escapeHtml(s.level)}</td>
+                      <td class="py-2 px-3 font-bold text-navyCivic-900">${sCap} ${isAm ? 'መምህራን' : 'Teachers'}</td>
+                      <td class="py-2 px-3 font-extrabold text-emerald-800">${count} / ${sCap}</td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+
+          ${
+            (isMerisuTeam || state.activeMerisuClickedSchoolId) && selectedSchool
+              ? `
+                <div id="merisuClickedSchoolPanel" class="rounded-2xl border-2 border-navyCivic-900/20 bg-slate-50 p-4 space-y-3">
+                  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-200">
+                    <div>
+                      <div class="text-[11px] font-extrabold uppercase tracking-wider text-goldCivic-600">
+                        ${isAm ? 'የተመረጠው ትምህርት ቤት የመምህራን ዝርዝር' : 'Selected School Teacher Slot List'}
+                      </div>
+                      <h3 class="text-sm sm:text-base font-extrabold text-navyCivic-900">
+                        ${escapeHtml(`${selectedSchool.orderNumber}. ${selectedSchool.nameAm}`)} — ${escapeHtml(selectedSchool.level)} (${cap} ${isAm ? 'መምህራን' : 'Teachers'})
+                      </h3>
+                    </div>
+                    ${
+                      canEditDeptSlots
+                        ? `<button
+                            type="button"
+                            onclick="saveDeptSchoolTeacherSlots('${dept.id}', '${selectedSchool.id}')"
+                            class="self-start sm:self-auto px-4 py-2 rounded-xl text-xs font-extrabold bg-navyCivic-900 hover:bg-navyCivic-800 text-white cursor-pointer"
+                          >
+                            ${isAm ? 'ውጤት እና ፋይሎችን አስቀምጥ (Save)' : 'Save Results & Files'}
+                          </button>`
+                        : `<span class="text-xs font-bold text-slate-600">${isAm ? 'ውጤት ለመሙላት እና ፋይል ለመጫን በአስተዳዳሪ ይግቡ።' : 'Log in as Admin to fill results & upload files.'}</span>`
+                    }
+                  </div>
+
+                  <div class="overflow-x-auto max-h-[30rem] rounded-xl border border-slate-200 bg-white">
+                    <table class="w-full text-left border-collapse text-xs">
+                      <thead class="sticky top-0 z-10">
+                        <tr class="bg-navyCivic-900 text-white">
+                          <th class="py-2.5 px-2.5 w-12">#</th>
+                          <th class="py-2.5 px-2.5">${isAm ? 'የመምህር ስም' : 'Teacher Name'}</th>
+                          <th class="py-2.5 px-2.5">${isAm ? 'Username' : 'Username'}</th>
+                          <th class="py-2.5 px-2.5">${isAm ? 'Password' : 'Password'}</th>
+                          <th class="py-2.5 px-2.5">${isAm ? 'ውጤት (በእጅ / Manual)' : 'Manual Result'}</th>
+                          <th class="py-2.5 px-2.5">${isAm ? 'የመምህሩ ፋይል (PDF/Doc/Photo)' : 'Teacher File'}</th>
+                        </tr>
+                      </thead>
+                      <tbody class="divide-y divide-slate-200">
+                        ${Array.from({ length: cap }, (_, idx) => {
+                          const slotRec = getSchoolTeachersForSlot(dept.id, yr, selectedSchool.id, idx);
+                          const existingFileName = slotRec ? (slotRec.fileName || slotRec.pdfName || slotRec.photoName || '') : '';
+                          return `
+                            <tr class="hover:bg-slate-50">
+                              <td class="py-2 px-2.5 font-extrabold text-slate-600">${idx + 1}</td>
+                              <td class="py-1.5 px-2">
+                                <input
+                                  id="deptSlotName_${idx}"
+                                  type="text"
+                                  ${canEditDeptSlots ? '' : 'readonly'}
+                                  value="${escapeHtml(slotRec ? slotRec.teacherName : '')}"
+                                  placeholder="${isAm ? `መምህር ${idx + 1}` : `Teacher ${idx + 1}`}"
+                                  class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold ${canEditDeptSlots ? 'bg-white' : 'bg-slate-100'}"
+                                />
+                              </td>
+                              <td class="py-1.5 px-2">
+                                <input
+                                  id="deptSlotUser_${idx}"
+                                  type="text"
+                                  ${canEditDeptSlots ? '' : 'readonly'}
+                                  value="${escapeHtml(slotRec ? slotRec.username : '')}"
+                                  placeholder="username${idx + 1}"
+                                  class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold ${canEditDeptSlots ? 'bg-white' : 'bg-slate-100'}"
+                                />
+                              </td>
+                              <td class="py-1.5 px-2">
+                                <input
+                                  id="deptSlotPass_${idx}"
+                                  type="text"
+                                  ${canEditDeptSlots ? '' : 'readonly'}
+                                  value="${escapeHtml(slotRec ? slotRec.password : '')}"
+                                  placeholder="password"
+                                  class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-mono font-bold ${canEditDeptSlots ? 'bg-white' : 'bg-slate-100'}"
+                                />
+                              </td>
+                              <td class="py-1.5 px-2">
+                                <input
+                                  id="deptSlotResult_${idx}"
+                                  type="text"
+                                  ${canEditDeptSlots ? '' : 'readonly'}
+                                  value="${escapeHtml(slotRec ? slotRec.manualResult : '')}"
+                                  placeholder="${isAm ? 'ውጤት በእጅ ይጻፉ...' : 'Write result manually...'}"
+                                  class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs ${canEditDeptSlots ? 'bg-white' : 'bg-slate-100'}"
+                                />
+                              </td>
+                              <td class="py-1.5 px-2">
+                                ${
+                                  canEditDeptSlots
+                                    ? `<div class="space-y-1">
+                                        <input
+                                          type="file"
+                                          accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg"
+                                          onchange="handleDeptSlotFileChange(event, '${dept.id}', '${yr}', '${selectedSchool.id}', ${idx})"
+                                          class="block w-full text-[11px]"
+                                        />
+                                        <div id="deptSlotFileLabel_${idx}" class="text-[11px] font-bold text-emerald-700 truncate max-w-[180px]">
+                                          ${existingFileName ? escapeHtml(existingFileName) : ''}
+                                        </div>
+                                      </div>`
+                                    : `<span class="text-[11px] font-bold text-slate-600">${existingFileName ? escapeHtml(existingFileName) : '-'}</span>`
+                                }
+                              </td>
+                            </tr>
+                          `;
+                        }).join('')}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              `
+              : ''
+          }
+        </section>
+      `;
+    }
+
+    function getRankPeriodLabel(periodType, periodCode, isAm) {
+      if (periodType === 'QUARTER') {
+        const q = ETHIOPIAN_QUARTERS.find((x) => x.code === periodCode);
+        return q ? (isAm ? q.am : q.en) : periodCode;
+      }
+      const m = ETHIOPIAN_MONTHS.find((x) => x.code === periodCode);
+      return m ? `${m.code}. ${isAm ? m.am : m.en}` : periodCode;
+    }
+
+    function renderDepartmentRankingSectionHtml(dept, yr, isAm) {
+      const deptRanks = state.schoolRanks.filter((r) => r.deptId === dept.id && r.year === yr);
+      const filteredRanks = deptRanks
+        .filter((r) => {
+          if (state.rankPeriodTypeFilter !== 'ALL' && r.periodType !== state.rankPeriodTypeFilter) return false;
+          if (state.rankPeriodCodeFilter !== 'ALL' && r.periodCode !== state.rankPeriodCodeFilter) return false;
+          return true;
+        })
+        .sort((a, b) => Number(a.rankPosition || 999) - Number(b.rankPosition || 999));
+
+      const periodOptionsHtml =
+        state.rankPeriodTypeFilter === 'QUARTER'
+          ? ETHIOPIAN_QUARTERS.map((q) => `<option value="${q.code}" ${state.rankPeriodCodeFilter === q.code ? 'selected' : ''}>${escapeHtml(isAm ? q.am : q.en)}</option>`).join('')
+          : state.rankPeriodTypeFilter === 'MONTH'
+            ? ETHIOPIAN_MONTHS.map((m) => `<option value="${m.code}" ${state.rankPeriodCodeFilter === m.code ? 'selected' : ''}>${m.code}. ${escapeHtml(isAm ? m.am : m.en)}</option>`).join('')
+            : '';
+
+      return `
+        <section class="bg-white rounded-3xl border border-slate-200 p-4 sm:p-6 space-y-4">
+          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-200">
+            <div>
+              <div class="text-[11px] font-extrabold uppercase tracking-wider text-goldCivic-600">
+                ${isAm ? `የትምህርት ቤቶች ደረጃ — በየወሩ እና በየሩብ ዓመቱ (${dept.nameAm})` : `Monthly & Quarterly School Rankings (${dept.nameEn})`}
+              </div>
+              <h2 class="text-base sm:text-lg font-extrabold text-navyCivic-900 mt-0.5">
+                ${isAm ? `የ${formatEthiopianYear(yr, true)} የት/ቤቶች ደረጃ (${filteredRanks.length})` : `${formatEthiopianYear(yr, false)} School Rankings (${filteredRanks.length})`}
+              </h2>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <select
+                onchange="state.rankPeriodTypeFilter = this.value; state.rankPeriodCodeFilter = 'ALL'; renderMainContent();"
+                class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold"
+              >
+                <option value="ALL" ${state.rankPeriodTypeFilter === 'ALL' ? 'selected' : ''}>${isAm ? 'ሁሉም (ወርሃዊ እና ሩብ ዓመት)' : 'All (Monthly & Quarterly)'}</option>
+                <option value="MONTH" ${state.rankPeriodTypeFilter === 'MONTH' ? 'selected' : ''}>${isAm ? 'በየወሩ (Monthly)' : 'Monthly'}</option>
+                <option value="QUARTER" ${state.rankPeriodTypeFilter === 'QUARTER' ? 'selected' : ''}>${isAm ? 'በየሩብ ዓመቱ (Quarterly)' : 'Quarterly'}</option>
+              </select>
+
+              ${
+                state.rankPeriodTypeFilter !== 'ALL'
+                  ? `<select
+                      onchange="state.rankPeriodCodeFilter = this.value; renderMainContent();"
+                      class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold"
+                    >
+                      <option value="ALL">${isAm ? 'ሁሉም ጊዜያት' : 'All Periods'}</option>
+                      ${periodOptionsHtml}
+                    </select>`
+                  : ''
+              }
+            </div>
+          </div>
+
+          ${
+            filteredRanks.length === 0
+              ? `<p class="text-xs sm:text-sm text-slate-500">${isAm ? `በ${dept.nameAm} ለ${formatEthiopianYear(yr, true)} ገና የት/ቤቶች ደረጃ አልተለቀቀም።` : `No school rankings released yet by ${dept.nameEn} for ${formatEthiopianYear(yr, false)}.`}</p>`
+              : `
+                <div class="overflow-x-auto rounded-2xl border border-slate-200">
+                  <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                    <thead>
+                      <tr class="bg-navyCivic-900 text-white text-xs">
+                        <th class="py-3 px-3">${isAm ? 'ደረጃ (Rank)' : 'Rank'}</th>
+                        <th class="py-3 px-3">${isAm ? 'ትምህርት ቤት' : 'School'}</th>
+                        <th class="py-3 px-3">${isAm ? 'ሳይክል' : 'Cycle'}</th>
+                        <th class="py-3 px-3">${isAm ? 'ወር / ሩብ ዓመት' : 'Month / Quarter'}</th>
+                        <th class="py-3 px-3">${isAm ? 'ነጥብ / ውጤት' : 'Score / Result'}</th>
+                        <th class="py-3 px-3">${isAm ? 'ማብራሪያ' : 'Remarks'}</th>
+                        ${canAdminManageDept(dept.id) ? `<th class="py-3 px-3 text-right">${isAm ? 'ድርጊት' : 'Action'}</th>` : ''}
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-200">
+                      ${filteredRanks.map((r) => {
+                        const sch = state.schools.find((s) => s.id === r.schoolId);
+                        const rankNum = Number(r.rankPosition);
+                        const rankBadgeClass =
+                          rankNum === 1
+                            ? 'bg-goldCivic-500 text-navyCivic-950'
+                            : rankNum === 2
+                              ? 'bg-slate-200 text-slate-900'
+                              : rankNum === 3
+                                ? 'bg-amber-100 text-amber-900'
+                                : 'bg-navyCivic-900 text-white';
+                        return `
+                          <tr class="hover:bg-slate-50">
+                            <td class="py-2.5 px-3">
+                              <span class="inline-flex items-center justify-center px-2.5 py-1 rounded-full text-xs font-extrabold tabular-nums ${rankBadgeClass}">
+                                ${isAm ? `${rankNum}ኛ` : `#${rankNum}`}
+                              </span>
+                            </td>
+                            <td class="py-2.5 px-3 font-extrabold text-slate-900">${escapeHtml(sch ? `${sch.orderNumber}. ${sch.nameAm}` : r.schoolName || '')}</td>
+                            <td class="py-2.5 px-3 text-xs text-slate-600">${escapeHtml(sch ? sch.level : '')}</td>
+                            <td class="py-2.5 px-3 font-bold text-navyCivic-900">${escapeHtml(getRankPeriodLabel(r.periodType, r.periodCode, isAm))}</td>
+                            <td class="py-2.5 px-3 font-extrabold text-emerald-800 tabular-nums">${escapeHtml(r.score || '-')}</td>
+                            <td class="py-2.5 px-3 text-xs text-slate-600">${escapeHtml(r.remarks || '-')}</td>
+                            ${
+                              canAdminManageDept(dept.id)
+                                ? `<td class="py-2.5 px-3 text-right">
+                                    <button type="button" onclick="deleteSchoolRank('${r.id}')" class="text-xs font-bold text-red-600 hover:underline cursor-pointer">${isAm ? 'ሰርዝ' : 'Delete'}</button>
+                                  </td>`
+                                : ''
+                            }
+                          </tr>
+                        `;
+                      }).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              `
+          }
+        </section>
+      `;
+    }
+
+    function renderAdminHtml() {
+      const isAm = state.lang === 'am';
+      const yr = state.activeYear;
+      const isSuper = state.adminRole === 'SUPER';
+      const managedDepts = getManagedDepartmentsForAdmin();
+      const selSchool = state.schools.find((s) => s.id === state.selectedAdminSchoolId) || state.schools[0];
+      const existing = selSchool && selSchool.releasedByYear ? selSchool.releasedByYear[yr] : null;
+      const teacherTargetSchool = state.schools.find((s) => s.id === state.selectedTeacherSchoolId) || state.schools[0];
+      const teacherSchoolCap = teacherTargetSchool ? getCycleTeacherCapacity(teacherTargetSchool.level) : 60;
+      const activeDeptForSlots = state.merisuBulkTeacherDept || (canAdminManageDept('merisu') ? 'merisu' : 'licensing');
+      const existingTeachersForTarget = state.teacherRecords.filter(
+        (tr) => tr.year === yr && teacherTargetSchool && tr.schoolId === teacherTargetSchool.id && (isSuper || tr.deptId === state.adminRole)
+      );
+      const visibleRanksForAdmin = state.schoolRanks.filter(
+        (r) => r.year === yr && (isSuper || r.deptId === state.adminRole)
+      );
+
+      const canManageInspection = canAdminManageDept('inspection');
+      const canManageTeachers = canAdminManageDept('merisu') || canAdminManageDept('licensing');
+
+      return `
+        <section class="bg-white rounded-3xl border border-slate-200 p-4 sm:p-6 space-y-5">
+          <div class="flex flex-wrap gap-2">
+            <button type="button" onclick="state.adminTab = 'release-rank'; renderMainContent();" class="px-3.5 py-2 rounded-xl text-xs font-extrabold cursor-pointer ${state.adminTab === 'release-rank' ? 'bg-navyCivic-900 text-white' : 'bg-slate-100 text-slate-700'}">1. የት/ቤቶች ደረጃ (ወርሃዊ/ሩብ ዓመት)</button>
+            <button type="button" onclick="state.adminTab = 'release-pdf'; renderMainContent();" class="px-3.5 py-2 rounded-xl text-xs font-extrabold cursor-pointer ${state.adminTab === 'release-pdf' ? 'bg-navyCivic-900 text-white' : 'bg-slate-100 text-slate-700'}">2. PDF በዓመት አውጣ</button>
+            ${
+              canManageInspection
+                ? `<button type="button" onclick="state.adminTab = 'release-result'; renderMainContent();" class="px-3.5 py-2 rounded-xl text-xs font-extrabold cursor-pointer ${state.adminTab === 'release-result' ? 'bg-navyCivic-900 text-white' : 'bg-slate-100 text-slate-700'}">3. ውጤት & Excel (ኢንስፔክሽን)</button>`
+                : ''
+            }
+            ${
+              canManageTeachers
+                ? `<button type="button" onclick="state.adminTab = 'teacher-results'; renderMainContent();" class="px-3.5 py-2 rounded-xl text-xs font-extrabold cursor-pointer ${state.adminTab === 'teacher-results' ? 'bg-navyCivic-900 text-white' : 'bg-slate-100 text-slate-700'}">4. የመምህራን ውጤት/ሰነድ</button>`
+                : ''
+            }
+            ${
+              isSuper
+                ? `<button type="button" onclick="state.adminTab = 'add-school'; renderMainContent();" class="px-3.5 py-2 rounded-xl text-xs font-extrabold cursor-pointer ${state.adminTab === 'add-school' ? 'bg-navyCivic-900 text-white' : 'bg-slate-100 text-slate-700'}">5. ት/ቤት ጨምር</button>`
+                : ''
+            }
+            <button type="button" onclick="state.adminTab = 'team-passwords'; renderMainContent();" class="px-3.5 py-2 rounded-xl text-xs font-extrabold cursor-pointer ${state.adminTab === 'team-passwords' ? 'bg-navyCivic-900 text-white' : 'bg-slate-100 text-slate-700'}">6. የይለፍ ቃል ቀይር (Passwords)</button>
+            ${
+              isSuper
+                ? `<button type="button" onclick="state.adminTab = 'cloud-sync'; renderMainContent();" class="px-3.5 py-2 rounded-xl text-xs font-extrabold cursor-pointer ${state.adminTab === 'cloud-sync' ? 'bg-emerald-700 text-white' : 'bg-emerald-50 text-emerald-900 border border-emerald-200'}">7. Online Sync & Backup</button>`
+                : ''
+            }
+          </div>
+
+          ${
+            state.adminTab === 'cloud-sync'
+              ? `
+                <div class="space-y-4">
+                  <div class="rounded-2xl bg-amber-50 border border-amber-300 p-4 text-xs text-slate-800 space-y-1.5">
+                    <div class="font-extrabold text-navyCivic-900 text-sm">
+                      ${isAm ? 'ለምን በአንድ ስልክ/ኮምፒውተር የተስተካከለው ሌላ ስልክ ላይ ወዲያው አይታይም?' : 'Why Netlify Static Hosting Needs a Cloud Sync URL'}
+                    </div>
+                    <p class="leading-relaxed">
+                      ${
+                        isAm
+                          ? 'Netlify የHTML ፋይል ብቻ ስለሚያስተናግድ ዳታቤዝ (Database) የለውም። አስተዳዳሪው የሚለጥፈው እና የሚያስተካክለው ሁሉም ሰው ስልክ ላይ ወዲያው እንዲታይ ከታች ነጻ የFirebase Realtime Database URL ያስገቡ ወይም በBackup ፋይል ያዘምኑ።'
+                          : 'Netlify hosts static HTML without a built-in database. To make every admin edit or post appear live across all users’ phones and computers, connect a free Firebase Realtime Database URL below or export/import a backup file.'
+                      }
+                    </p>
+                  </div>
+
+                  <form onsubmit="saveExternalCloudSyncUrl(event)" class="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+                    <label class="block text-xs font-extrabold text-navyCivic-900">
+                      ${isAm ? '1. የቀጥታ Cloud Database URL (ለሁሉም ተጠቃሚዎች በቀጥታ እንዲዘምን)' : '1. Live Cloud Database URL (Instant Multi-Device Sync)'}
+                    </label>
+                    <p class="text-[11px] text-slate-600">
+                      ${
+                        isAm
+                          ? 'በ console.firebase.google.com ነጻ Realtime Database (Test mode) ፈጥረው URLን (ለምሳሌ https://your-project-default-rtdb.firebaseio.com) እዚህ ያስገቡ።'
+                          : 'Create a free Realtime Database (Test mode) at console.firebase.google.com and paste its URL (e.g. https://your-project-default-rtdb.firebaseio.com) below.'
+                      }
+                    </p>
+                    <div class="flex flex-col sm:flex-row gap-2">
+                      <input
+                        id="externalCloudUrlInput"
+                        type="url"
+                        value="${escapeHtml(localStorage.getItem('sdw_external_cloud_url') || '')}"
+                        placeholder="https://your-project-default-rtdb.firebaseio.com"
+                        class="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-mono"
+                      />
+                      <button type="submit" class="px-4 py-2.5 rounded-xl text-xs font-extrabold bg-emerald-700 hover:bg-emerald-600 text-white cursor-pointer">
+                        ${isAm ? 'አገናኝ እና ላክ (Connect & Sync)' : 'Connect & Sync'}
+                      </button>
+                    </div>
+                  </form>
+
+                  <div class="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+                    <div class="text-xs font-extrabold text-navyCivic-900">
+                      ${isAm ? '2. ሙሉ ዳታ አውርድ / ጫን (Export / Import Backup)' : '2. Export / Import Full Portal Data Backup'}
+                    </div>
+                    <div class="flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        onclick="exportPortalBackupJson()"
+                        class="px-4 py-2 rounded-xl text-xs font-extrabold bg-navyCivic-900 text-white cursor-pointer"
+                      >
+                        ${isAm ? 'ዳታ አውርድ (Download Backup .json)' : 'Download Backup (.json)'}
+                      </button>
+                      <label class="px-4 py-2 rounded-xl text-xs font-extrabold bg-white border border-slate-300 text-slate-800 hover:bg-slate-100 cursor-pointer">
+                        ${isAm ? 'ዳታ ጫን (Restore Backup .json)' : 'Restore Backup (.json)'}
+                        <input type="file" accept=".json" onchange="importPortalBackupJson(event)" class="hidden" />
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              `
+              : state.adminTab === 'team-passwords'
+              ? `
+                <div class="space-y-4">
+                  <div class="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-700">
+                    <span class="font-extrabold text-navyCivic-900">${isAm ? 'የክፍል አስተዳዳሪ የይለፍ ቃል ማስተካከያ' : 'Change Team Admin Password'}</span>
+                    <div class="mt-1 text-slate-600">
+                      ${
+                        isSuper
+                          ? (isAm ? 'እንደ ዋና አስተዳዳሪ (Super Admin) የሁሉንም 6 ክፍሎች የይለፍ ቃል ማየት እና መቀየር ይችላሉ።' : 'As Super Admin, you can view and update passwords for all 6 teams.')
+                          : (isAm ? 'የክፍልዎን አስተዳዳሪ የይለፍ ቃል እዚህ መቀየር ይችላሉ።' : 'Update your team admin password below.')
+                      }
+                    </div>
+                  </div>
+
+                  <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    ${managedDepts.map((d) => `
+                      <form onsubmit="handleUpdateTeamPassword(event, '${d.id}')" class="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-2.5">
+                        <div class="flex items-center justify-between gap-2">
+                          <span class="text-xs sm:text-sm font-extrabold text-navyCivic-900">${escapeHtml(`${d.number}. ${isAm ? d.nameAm : d.nameEn}`)}</span>
+                          <span class="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700">
+                            ${isAm ? 'አሁን፡' : 'Current:'} ${escapeHtml(state.teamPasswords[d.id] || '')}
+                          </span>
+                        </div>
+                        <div class="flex gap-2">
+                          <input
+                            id="pwdInput_${d.id}"
+                            type="text"
+                            required
+                            minlength="4"
+                            placeholder="${isAm ? 'አዲስ የይለፍ ቃል ያስገቡ...' : 'Enter new password...'}"
+                            class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-mono font-bold"
+                          />
+                          <button type="submit" class="px-3.5 py-2 rounded-xl text-xs font-extrabold bg-navyCivic-900 text-white shrink-0 cursor-pointer">
+                            ${isAm ? 'ቀይር' : 'Save'}
+                          </button>
+                        </div>
+                      </form>
+                    `).join('')}
+                  </div>
+                </div>
+              `
+              : state.adminTab === 'release-rank'
+              ? `
+                <div class="space-y-4">
+                  <div class="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-700">
+                    <span class="font-extrabold text-navyCivic-900">${isAm ? 'የትምህርት ቤቶች ደረጃ መልቀቂያ (በየወሩ እና በየሩብ ዓመቱ)' : 'Release Monthly & Quarterly School Ranking'}</span>
+                    <div class="mt-1 text-slate-600">
+                      ${isAm ? 'የፅህፈት ቤት ሀላፊ እና እያንዳንዱ ቡድን በየወሩ ወይም በየሩብ ዓመቱ የትምህርት ቤቶችን ደረጃ (1ኛ፣ 2ኛ፣ 3ኛ...) እና ነጥብ ማውጣት ይችላሉ።' : 'The Office Head and each team can publish monthly or quarterly school rankings (1st, 2nd, 3rd...) and scores.'}
+                    </div>
+                  </div>
+
+                  <form id="adminReleaseRankForm" class="space-y-3.5">
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">${isAm ? 'የሥራ ክፍል / ቡድን' : 'Office / Team'}</label>
+                        <select id="rankDeptSelect" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-extrabold bg-white">
+                          ${managedDepts.map((d) => `<option value="${d.id}">${d.number}. ${escapeHtml(isAm ? d.nameAm : d.nameEn)}</option>`).join('')}
+                        </select>
+                      </div>
+                      <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">${isAm ? 'ዓመት (ዓ.ም)' : 'Year'}</label>
+                        <select id="rankYearSelect" onchange="setActiveEthiopianYear(this.value)" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-extrabold bg-white">
+                          ${ETHIOPIAN_YEARS.map((y) => `<option value="${y}" ${yr === y ? 'selected' : ''}>${escapeHtml(formatEthiopianYear(y, isAm))}</option>`).join('')}
+                        </select>
+                      </div>
+                      <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">${isAm ? 'ትምህርት ቤት' : 'School'}</label>
+                        <select id="rankSchoolSelect" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-extrabold bg-white">
+                          ${state.schools.map((s) => `<option value="${s.id}">${s.orderNumber}. ${escapeHtml(s.nameAm)} (${escapeHtml(s.level)})</option>`).join('')}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+                      <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">${isAm ? 'የጊዜ ዓይነት (ወር / ሩብ ዓመት)' : 'Period Type'}</label>
+                        <select id="rankPeriodTypeSelect" onchange="updateRankPeriodCodeDropdown()" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-extrabold bg-white">
+                          <option value="MONTH">${isAm ? 'ወርሃዊ (Monthly)' : 'Monthly'}</option>
+                          <option value="QUARTER">${isAm ? 'ሩብ ዓመት (Quarterly)' : 'Quarterly'}</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">${isAm ? 'ወር ወይም ሩብ ዓመት ይምረጡ' : 'Select Month or Quarter'}</label>
+                        <select id="rankPeriodCodeSelect" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-extrabold bg-white">
+                          ${ETHIOPIAN_MONTHS.map((m) => `<option value="${m.code}">${m.code}. ${escapeHtml(isAm ? m.am : m.en)}</option>`).join('')}
+                        </select>
+                      </div>
+                      <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">${isAm ? 'ደረጃ (Rank ቁጥር) *' : 'Rank Position *'}</label>
+                        <input id="rankPositionInput" type="number" min="1" max="100" required placeholder="1" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-extrabold" />
+                      </div>
+                      <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">${isAm ? 'ነጥብ / ውጤት (Score)' : 'Score / Points'}</label>
+                        <input id="rankScoreInput" type="text" placeholder="${isAm ? 'ለምሳሌ፡ 94.5%' : 'e.g., 94.5%'}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-bold" />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label class="block text-xs font-bold text-slate-700 mb-1">${isAm ? 'ማብራሪያ / አስተያየት (Remarks)' : 'Remarks'}</label>
+                      <input id="rankRemarksInput" type="text" placeholder="${isAm ? 'ስለ ትምህርት ቤቱ አፈጻጸም አጭር ማብራሪያ...' : 'Brief remarks...'}" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm" />
+                    </div>
+
+                    <button type="submit" class="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold bg-goldCivic-500 hover:bg-goldCivic-400 text-navyCivic-950 cursor-pointer">
+                      ${isAm ? 'የትምህርት ቤቱን ደረጃ አውጣ' : 'Publish School Rank'}
+                    </button>
+                  </form>
+
+                  ${
+                    visibleRanksForAdmin.length > 0
+                      ? `
+                        <div class="pt-3 border-t border-slate-200 space-y-2">
+                          <h3 class="text-xs sm:text-sm font-extrabold text-navyCivic-900">
+                            ${isAm ? `በ${formatEthiopianYear(yr, true)} የተለቀቁ የት/ቤቶች ደረጃዎች (${visibleRanksForAdmin.length})` : `Published Ranks for ${formatEthiopianYear(yr, false)} (${visibleRanksForAdmin.length})`}
+                          </h3>
+                          <div class="overflow-x-auto rounded-xl border border-slate-200">
+                            <table class="w-full text-left border-collapse text-xs">
+                              <thead>
+                                <tr class="bg-navyCivic-900 text-white">
+                                  <th class="py-2 px-3">${isAm ? 'ክፍል' : 'Team'}</th>
+                                  <th class="py-2 px-3">${isAm ? 'ወር / ሩብ ዓመት' : 'Period'}</th>
+                                  <th class="py-2 px-3">${isAm ? 'ደረጃ' : 'Rank'}</th>
+                                  <th class="py-2 px-3">${isAm ? 'ት/ቤት' : 'School'}</th>
+                                  <th class="py-2 px-3">${isAm ? 'ነጥብ' : 'Score'}</th>
+                                  <th class="py-2 px-3 text-right">${isAm ? 'ድርጊት' : 'Action'}</th>
+                                </tr>
+                              </thead>
+                              <tbody class="divide-y divide-slate-200">
+                                ${visibleRanksForAdmin
+                                  .sort((a, b) => Number(a.rankPosition || 999) - Number(b.rankPosition || 999))
+                                  .map((r) => {
+                                    const dObj = DEPARTMENTS.find((d) => d.id === r.deptId);
+                                    const sObj = state.schools.find((s) => s.id === r.schoolId);
+                                    return `
+                                      <tr>
+                                        <td class="py-2 px-3 font-bold">${escapeHtml(dObj ? `${dObj.number}. ${isAm ? dObj.nameAm : dObj.nameEn}` : r.deptId)}</td>
+                                        <td class="py-2 px-3 font-bold text-navyCivic-900">${escapeHtml(getRankPeriodLabel(r.periodType, r.periodCode, isAm))}</td>
+                                        <td class="py-2 px-3 font-extrabold">${isAm ? `${r.rankPosition}ኛ` : `#${r.rankPosition}`}</td>
+                                        <td class="py-2 px-3 font-extrabold">${escapeHtml(sObj ? `${sObj.orderNumber}. ${sObj.nameAm}` : r.schoolName || '')}</td>
+                                        <td class="py-2 px-3">${escapeHtml(r.score || '-')}</td>
+                                        <td class="py-2 px-3 text-right">
+                                          <button type="button" onclick="deleteSchoolRank('${r.id}')" class="text-red-600 font-bold hover:underline cursor-pointer">${isAm ? 'ሰርዝ' : 'Delete'}</button>
+                                        </td>
+                                      </tr>
+                                    `;
+                                  }).join('')}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      `
+                      : ''
+                  }
+                </div>
+              `
+              : state.adminTab === 'release-result'
+              ? `
+                <form id="adminReleaseResultForm" class="space-y-3.5">
+                  <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div>
+                      <label class="block text-xs font-bold text-slate-700 mb-1">${isAm ? 'ትምህርት ቤት' : 'School'}</label>
+                      <select
+                        id="relSchoolSelect"
+                        onchange="state.selectedAdminSchoolId = this.value; renderMainContent();"
+                        class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-extrabold bg-white"
+                      >
+                        ${state.schools.map((s) => `<option value="${s.id}" ${selSchool && s.id === selSchool.id ? 'selected' : ''}>${s.orderNumber}. ${escapeHtml(s.nameAm)}</option>`).join('')}
+                      </select>
+                    </div>
+                    <div>
+                      <label class="block text-xs font-bold text-slate-700 mb-1">${isAm ? 'ዓመት (ዓ.ም)' : 'Year'}</label>
+                      <select
+                        id="relYearSelect"
+                        onchange="setActiveEthiopianYear(this.value)"
+                        class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-extrabold bg-white"
+                      >
+                        ${ETHIOPIAN_YEARS.map((y) => `<option value="${y}" ${yr === y ? 'selected' : ''}>${escapeHtml(formatEthiopianYear(y, isAm))}</option>`).join('')}
+                      </select>
+                    </div>
+                    <div>
+                      <label class="block text-xs font-bold text-slate-700 mb-1">${isAm ? 'ሳይክል (Cycle)' : 'Cycle'}</label>
+                      <select
+                        id="relSchoolCycleSelect"
+                        class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-extrabold bg-white"
+                      >
+                        ${SCHOOL_CYCLE_OPTIONS.map((c) => `<option value="${escapeHtml(c.value)}" ${selSchool && selSchool.level === c.value ? 'selected' : ''}>${escapeHtml(isAm ? c.am : c.en)}</option>`).join('')}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div>
+                      <label class="block text-xs font-bold text-slate-700 mb-1">${isAm ? 'ግብዓት (Input) *' : 'Input *'}</label>
+                      <input
+                        id="relInputScoreInput"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        max="100"
+                        required
+                        oninput="autoComputeInspectionAverage()"
+                        value="${existing && existing.inputScore != null ? escapeHtml(existing.inputScore) : ''}"
+                        placeholder="85"
+                        class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-extrabold"
+                      />
+                    </div>
+                    <div>
+                      <label class="block text-xs font-bold text-slate-700 mb-1">${isAm ? 'ሂደት (Process) *' : 'Process *'}</label>
+                      <input
+                        id="relProcessScoreInput"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        max="100"
+                        required
+                        oninput="autoComputeInspectionAverage()"
+                        value="${existing && existing.processScore != null ? escapeHtml(existing.processScore) : ''}"
+                        placeholder="88"
+                        class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-extrabold"
+                      />
+                    </div>
+                    <div>
+                      <label class="block text-xs font-bold text-slate-700 mb-1">${isAm ? 'ውጤት (Output) *' : 'Output *'}</label>
+                      <input
+                        id="relOutputScoreInput"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        max="100"
+                        required
+                        oninput="autoComputeInspectionAverage()"
+                        value="${existing && existing.outputScore != null ? escapeHtml(existing.outputScore) : ''}"
+                        placeholder="90"
+                        class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-extrabold"
+                      />
+                    </div>
+                  </div>
+
+                  <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div>
+                      <label class="block text-xs font-bold text-slate-700 mb-1">${isAm ? 'አማካይ (Average %) *' : 'Average (%) *'}</label>
+                      <input
+                        id="relOverallScoreInput"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        max="100"
+                        required
+                        value="${existing && existing.overallScore != null ? escapeHtml(existing.overallScore) : ''}"
+                        placeholder="87.67"
+                        class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-extrabold bg-slate-50"
+                      />
+                    </div>
+                    <div>
+                      <label class="block text-xs font-bold text-slate-700 mb-1">${isAm ? 'ደረጃ (Rank) *' : 'Rank *'}</label>
+                      <input
+                        id="relRankInput"
+                        type="text"
+                        required
+                        value="${existing && existing.rank ? escapeHtml(existing.rank) : ''}"
+                        placeholder="${isAm ? 'ለምሳሌ፡ 1ኛ' : 'e.g., 1st'}"
+                        class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-extrabold"
+                      />
+                    </div>
+                    <div>
+                      <label class="block text-xs font-bold text-slate-700 mb-1">${isAm ? 'እርከን / ማብራሪያ (Rating / Remarks)' : 'Rating / Remarks'}</label>
+                      <input
+                        id="relRatingInput"
+                        type="text"
+                        value="${existing && existing.rating ? escapeHtml(existing.rating) : 'ደረጃ 3 (Level 3)'}"
+                        class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-bold"
+                      />
+                    </div>
+                  </div>
+
+                  <div class="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 space-y-2">
+                    <label class="block text-xs font-extrabold text-navyCivic-900">
+                      ${isAm ? 'የExcel ፋይል ጫን (.xlsx, .xls, .csv)' : 'Upload Excel Sheet (.xlsx, .xls, .csv)'}
+                    </label>
+                    <input
+                      id="relExcelFileInput"
+                      type="file"
+                      accept=".xlsx,.xls,.csv"
+                      onchange="handleReleaseExcelFileChange(event)"
+                      class="block w-full text-xs text-slate-700"
+                    />
+                    <div id="relExcelParseStatus" class="text-xs font-bold text-emerald-700">
+                      ${
+                        state.pendingReleaseExcelName
+                          ? `${isAm ? 'የተመረጠ ፋይል፡' : 'Selected:'} ${escapeHtml(state.pendingReleaseExcelName)}`
+                          : existing && existing.excelFileName
+                            ? `${isAm ? 'ቀደም ብሎ የተጫነ፡' : 'Existing:'} ${escapeHtml(existing.excelFileName)}`
+                            : ''
+                      }
+                    </div>
+                  </div>
+
+                  <button type="submit" class="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold bg-navyCivic-900 text-white cursor-pointer">
+                    ${isAm ? 'ውጤት እና Excel አውጣ' : 'Release Result & Excel'}
+                  </button>
+                </form>
+              `
+              : state.adminTab === 'teacher-results'
+              ? `
+                <div class="space-y-4">
+                  <div class="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-700">
+                    <span class="font-extrabold text-navyCivic-900">${isAm ? 'የመምህራን ውጤት እና ሰነድ መልቀቂያ (መርሱ ቡድን እና ሙያፍቃድና እድሳት ቡድን)' : 'Teacher Result & Document Release (MERISU & Licensing)'}</span>
+                    <div class="mt-1 text-slate-600">
+                      ${isAm ? 'ለእያንዳንዱ ትምህርት ቤት በሳይክል መሠረት (1–6: 20 መምህራን፣ 1–8: 60 መምህራን፣ 9–12: 120 መምህራን) የመምህር ውጤት በእጅ (Manual)፣ PDF ወይም ፎቶ በተጠቃሚ ስም እና የይለፍ ቃል ይልቀቁ።' : 'Add manual results, PDF documents, or photos for teachers in each school with individual username & password credentials.'}
+                    </div>
+                  </div>
+
+                  <form id="adminTeacherResultForm" class="space-y-3.5">
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">${isAm ? 'የሥራ ክፍል (ቡድን)' : 'Team / Department'}</label>
+                        <select id="trDeptSelect" onchange="state.merisuBulkTeacherDept = this.value; renderMainContent();" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-extrabold bg-white">
+                          ${canAdminManageDept('merisu') ? `<option value="merisu" ${activeDeptForSlots === 'merisu' ? 'selected' : ''}>5. መርሱ ቡድን (MERISU Team)</option>` : ''}
+                          ${canAdminManageDept('licensing') ? `<option value="licensing" ${activeDeptForSlots === 'licensing' ? 'selected' : ''}>6. ሙያፍቃድና እድሳት ቡድን (Licensing Team)</option>` : ''}
+                        </select>
+                      </div>
+                      <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">${isAm ? 'ትምህርት ቤት' : 'School'}</label>
+                        <select
+                          id="trSchoolSelect"
+                          onchange="state.selectedTeacherSchoolId = this.value; state.activeMerisuClickedSchoolId = this.value; renderMainContent();"
+                          class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-extrabold bg-white"
+                        >
+                          ${state.schools.map((s) => `<option value="${s.id}" ${teacherTargetSchool && s.id === teacherTargetSchool.id ? 'selected' : ''}>${s.orderNumber}. ${escapeHtml(s.nameAm)} (${escapeHtml(s.level)} — ${getCycleTeacherCapacity(s.level)} መምህራን)</option>`).join('')}
+                        </select>
+                      </div>
+                      <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">${isAm ? 'ዓመት (ዓ.ም)' : 'Year'}</label>
+                        <select id="trYearSelect" onchange="setActiveEthiopianYear(this.value)" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-extrabold bg-white">
+                          ${ETHIOPIAN_YEARS.map((y) => `<option value="${y}" ${yr === y ? 'selected' : ''}>${escapeHtml(formatEthiopianYear(y, isAm))}</option>`).join('')}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      <input id="trTeacherNameInput" type="text" required placeholder="${isAm ? 'የመምህር ሙሉ ስም *' : 'Teacher Full Name *'}" class="px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-bold" />
+                      <input id="trUsernameInput" type="text" required placeholder="${isAm ? 'Username (መለያ) *' : 'Username *'}" class="px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-bold" />
+                      <input id="trPasswordInput" type="text" required placeholder="${isAm ? 'Password (የይለፍ ቃል) *' : 'Password *'}" class="px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-mono font-bold" />
+                    </div>
+
+                    <textarea id="trManualResultInput" rows="2" placeholder="${isAm ? 'የመምህሩ ውጤት / የሙያ ፈቃድ ሁኔታ በእጅ (Manual Result)...' : 'Manual result / license status...'}" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm"></textarea>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <div class="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                        <label class="block text-xs font-bold text-slate-700 mb-1">${isAm ? 'PDF ሰነድ ጫን (አማራጭ)' : 'Attach PDF Document (Optional)'}</label>
+                        <input type="file" accept=".pdf,.doc,.docx" onchange="handleTeacherPdfUpload(event)" class="text-xs" />
+                      </div>
+                      <div class="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                        <label class="block text-xs font-bold text-slate-700 mb-1">${isAm ? 'ፎቶ ጫን (Photo - አማራጭ)' : 'Attach Photo (Optional)'}</label>
+                        <input type="file" accept="image/*" onchange="handleTeacherPhotoUpload(event)" class="text-xs" />
+                      </div>
+                    </div>
+
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-xs font-bold text-slate-600">
+                        ${isAm ? `የተመዘገቡ መምህራን፡ ${existingTeachersForTarget.length} / ${teacherSchoolCap}` : `Registered Teachers: ${existingTeachersForTarget.length} / ${teacherSchoolCap}`}
+                      </span>
+                      <button type="submit" class="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold bg-emerald-700 text-white cursor-pointer">
+                        ${isAm ? 'የመምህር ውጤት አውጣ' : 'Release Teacher Record'}
+                      </button>
+                    </div>
+                  </form>
+
+                  <!-- PER-SCHOOL TEACHER CAPACITY TABLE (NAME, USERNAME, PASSWORD, RESULT, FILE) -->
+                  <div class="pt-4 border-t border-slate-200 space-y-3">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <h3 class="text-xs sm:text-sm font-extrabold text-navyCivic-900">
+                          ${
+                            isAm
+                              ? `በ${teacherTargetSchool ? escapeHtml(teacherTargetSchool.nameAm) : ''} (ሳይክል፡ ${escapeHtml(teacherTargetSchool ? teacherTargetSchool.level : '')}) የ${teacherSchoolCap} መምህራን ስም፣ Username፣ Password፣ ውጤት እና ፋይል`
+                              : `Teacher Slots for ${teacherTargetSchool ? escapeHtml(teacherTargetSchool.nameAm) : ''} (${teacherSchoolCap} Teachers)`
+                          }
+                        </h3>
+                        <p class="text-[11px] text-slate-500">
+                          ${
+                            isAm
+                              ? 'በዚህ ትምህርት ቤት ላሉት እያንዳንዱ መምህር ስም፣ Username፣ Password፣ ውጤት እና ፋይል ሞልተው "ሁሉንም መምህራን አስቀምጥ" ይጫኑ።'
+                              : 'Fill Name, Username, Password, Manual Result, and File for each teacher slot and click Save All.'
+                          }
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onclick="saveMerisuSchoolTeacherSlots()"
+                        class="self-start sm:self-auto px-4 py-2 rounded-xl text-xs font-extrabold bg-navyCivic-900 hover:bg-navyCivic-800 text-white cursor-pointer"
+                      >
+                        ${isAm ? `ሁሉንም ${teacherSchoolCap} መምህራን አስቀምጥ` : `Save All ${teacherSchoolCap} Teachers`}
+                      </button>
+                    </div>
+
+                    <div class="overflow-x-auto max-h-96 rounded-2xl border border-slate-200">
+                      <table class="w-full text-left border-collapse text-xs">
+                        <thead class="sticky top-0 z-10">
+                          <tr class="bg-navyCivic-900 text-white">
+                            <th class="py-2.5 px-3 w-14">#</th>
+                            <th class="py-2.5 px-3">${isAm ? 'የመምህር ሙሉ ስም (Name)' : 'Teacher Name'}</th>
+                            <th class="py-2.5 px-3">${isAm ? 'Username' : 'Username'}</th>
+                            <th class="py-2.5 px-3">${isAm ? 'Password' : 'Password'}</th>
+                            <th class="py-2.5 px-3">${isAm ? 'ውጤት (Manual Result)' : 'Manual Result'}</th>
+                            <th class="py-2.5 px-3">${isAm ? 'ፋይል (File)' : 'File'}</th>
+                          </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-200 bg-white">
+                          ${Array.from({ length: teacherSchoolCap }, (_, idx) => {
+                            const existingRec = teacherTargetSchool
+                              ? getSchoolTeachersForSlot(activeDeptForSlots, yr, teacherTargetSchool.id, idx)
+                              : null;
+                            const slotFileName = existingRec ? (existingRec.fileName || existingRec.pdfName || existingRec.photoName || '') : '';
+                            return `
+                              <tr class="hover:bg-slate-50">
+                                <td class="py-2 px-3 font-extrabold text-slate-600">${idx + 1}</td>
+                                <td class="py-1.5 px-2">
+                                  <input
+                                    id="merisuSlotName_${idx}"
+                                    type="text"
+                                    value="${escapeHtml(existingRec ? existingRec.teacherName : '')}"
+                                    placeholder="${isAm ? `መምህር ${idx + 1} ስም` : `Teacher ${idx + 1} name`}"
+                                    class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold"
+                                  />
+                                </td>
+                                <td class="py-1.5 px-2">
+                                  <input
+                                    id="merisuSlotUser_${idx}"
+                                    type="text"
+                                    value="${escapeHtml(existingRec ? existingRec.username : '')}"
+                                    placeholder="username${idx + 1}"
+                                    class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold"
+                                  />
+                                </td>
+                                <td class="py-1.5 px-2">
+                                  <input
+                                    id="merisuSlotPass_${idx}"
+                                    type="text"
+                                    value="${escapeHtml(existingRec ? existingRec.password : '')}"
+                                    placeholder="password"
+                                    class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-mono font-bold"
+                                  />
+                                </td>
+                                <td class="py-1.5 px-2">
+                                  <input
+                                    id="merisuSlotResult_${idx}"
+                                    type="text"
+                                    value="${escapeHtml(existingRec ? existingRec.manualResult : '')}"
+                                    placeholder="${isAm ? 'ውጤት በእጅ ይጻፉ' : 'Manual result'}"
+                                    class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                                  />
+                                </td>
+                                <td class="py-1.5 px-2">
+                                  <div class="space-y-1">
+                                    <input
+                                      type="file"
+                                      accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg"
+                                      onchange="handleDeptSlotFileChange(event, '${activeDeptForSlots}', '${yr}', '${teacherTargetSchool ? teacherTargetSchool.id : ''}', ${idx})"
+                                      class="block w-full text-[11px]"
+                                    />
+                                    <div id="adminSlotFileLabel_${idx}" class="text-[11px] font-bold text-emerald-700 truncate max-w-[160px]">
+                                      ${slotFileName ? escapeHtml(slotFileName) : ''}
+                                    </div>
+                                  </div>
+                                </td>
+                              </tr>
+                            `;
+                          }).join('')}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              `
+              : state.adminTab === 'release-pdf'
+              ? `
+                <form id="adminReleasePdfForm" class="space-y-3.5">
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <select id="relPdfDeptSelect" class="px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-bold">
+                      ${managedDepts.map((d) => `<option value="${d.id}">${d.number}. ${escapeHtml(isAm ? d.nameAm : d.nameEn)}</option>`).join('')}
+                    </select>
+                    <select id="relPdfYearSelect" onchange="setActiveEthiopianYear(this.value)" class="px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-extrabold">
+                      ${ETHIOPIAN_YEARS.map((y) => `<option value="${y}" ${yr === y ? 'selected' : ''}>${escapeHtml(formatEthiopianYear(y, isAm))}</option>`).join('')}
+                    </select>
+                    <select id="relPdfMonthSelect" class="px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-bold">
+                      ${ETHIOPIAN_MONTHS.map((m) => `<option value="${m.code}">${m.code}. ${escapeHtml(isAm ? m.am : m.en)}</option>`).join('')}
+                    </select>
+                  </div>
+                  <input id="relPdfTitleAm" type="text" required placeholder="${isAm ? 'የPDF ርዕስ *' : 'PDF Title *'}" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm font-bold" />
+                  <textarea id="relPdfSummaryAm" rows="3" placeholder="${isAm ? 'ማጠቃለያ / ዝርዝር ግብረ መልስ' : 'Summary / Feedback Details'}" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm"></textarea>
+                  <button type="submit" class="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold bg-navyCivic-900 text-white cursor-pointer">${isAm ? 'PDF አውጣ' : 'Release PDF'}</button>
+                </form>
+              `
+              : `
+                <form id="adminAddSchoolForm" class="space-y-3.5">
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <input id="newSchoolNameAm" type="text" required placeholder="${isAm ? 'የትምህርት ቤት ስም *' : 'School Name *'}" class="px-3.5 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm font-bold" />
+                    <input id="newSchoolCode" type="text" required value="SDW${String(state.schools.length + 1).padStart(2, '0')}" class="px-3.5 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm font-mono font-extrabold uppercase" />
+                    <select id="newSchoolCycleSelect" class="px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm font-bold">
+                      ${SCHOOL_CYCLE_OPTIONS.map((c) => `<option value="${escapeHtml(c.value)}">${escapeHtml(isAm ? c.am : c.en)}</option>`).join('')}
+                    </select>
+                  </div>
+                  <button type="submit" class="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold bg-navyCivic-900 text-white cursor-pointer">${isAm ? 'ት/ቤት ጨምር' : 'Add School'}</button>
+                </form>
+              `
+          }
+        </section>
+      `;
+    }
+
+    function autoComputeInspectionAverage() {
+      const iVal = parseFloat(document.getElementById('relInputScoreInput')?.value);
+      const pVal = parseFloat(document.getElementById('relProcessScoreInput')?.value);
+      const oVal = parseFloat(document.getElementById('relOutputScoreInput')?.value);
+      const avgEl = document.getElementById('relOverallScoreInput');
+      if (!avgEl) return;
+      if (!Number.isNaN(iVal) && !Number.isNaN(pVal) && !Number.isNaN(oVal)) {
+        const avg = ((iVal + pVal + oVal) / 3).toFixed(2);
+        avgEl.value = avg;
+      }
+    }
+
+    function attachAdminFormListeners() {
+      const fRank = document.getElementById('adminReleaseRankForm');
+      if (fRank) {
+        fRank.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const deptId = document.getElementById('rankDeptSelect').value;
+          if (!canAdminManageDept(deptId)) {
+            showToast('Unauthorized for this team.');
+            return;
+          }
+          const yr = document.getElementById('rankYearSelect').value;
+          const schoolId = document.getElementById('rankSchoolSelect').value;
+          const periodType = document.getElementById('rankPeriodTypeSelect').value;
+          const periodCode = document.getElementById('rankPeriodCodeSelect').value;
+          const rankPosition = Number(document.getElementById('rankPositionInput').value || 1);
+          const score = (document.getElementById('rankScoreInput').value || '').trim();
+          const remarks = (document.getElementById('rankRemarksInput').value || '').trim();
+          const schoolObj = state.schools.find((s) => s.id === schoolId);
+
+          const existingIdx = state.schoolRanks.findIndex(
+            (r) =>
+              r.deptId === deptId &&
+              r.year === yr &&
+              r.schoolId === schoolId &&
+              r.periodType === periodType &&
+              r.periodCode === periodCode
+          );
+
+          const entry = {
+            id: existingIdx !== -1 ? state.schoolRanks[existingIdx].id : `rank-${Date.now()}`,
+            deptId,
+            year: yr,
+            schoolId,
+            schoolName: schoolObj ? schoolObj.nameAm : '',
+            periodType,
+            periodCode,
+            rankPosition,
+            score,
+            remarks
+          };
+
+          if (existingIdx !== -1) {
+            state.schoolRanks[existingIdx] = entry;
+          } else {
+            state.schoolRanks.unshift(entry);
+          }
+
+          saveJson(STORAGE_KEYS.SCHOOL_RANKS, state.schoolRanks);
+          showToast(state.lang === 'am' ? 'የትምህርት ቤቱ ደረጃ ተለቋል።' : 'School rank published.');
+          renderMainContent();
+        });
+      }
+
+      const fRes = document.getElementById('adminReleaseResultForm');
+      if (fRes) {
+        fRes.addEventListener('submit', (e) => {
+          e.preventDefault();
+          if (!canAdminManageDept('inspection')) {
+            showToast('Unauthorized.');
+            return;
+          }
+          const sid = document.getElementById('relSchoolSelect').value;
+          const yr = document.getElementById('relYearSelect').value;
+          const cycleVal = document.getElementById('relSchoolCycleSelect').value;
+          const inputScore = document.getElementById('relInputScoreInput').value;
+          const processScore = document.getElementById('relProcessScoreInput').value;
+          const outputScore = document.getElementById('relOutputScoreInput').value;
+          const overallScore = document.getElementById('relOverallScoreInput').value;
+          const rank = document.getElementById('relRankInput').value.trim();
+          const rating = document.getElementById('relRatingInput').value.trim();
+
+          const school = state.schools.find((s) => s.id === sid);
+          if (!school) return;
+          if (cycleVal) school.level = cycleVal;
+          if (!school.releasedByYear || typeof school.releasedByYear !== 'object') {
+            school.releasedByYear = {};
+          }
+          const prev = school.releasedByYear[yr] || {};
+          school.releasedByYear[yr] = {
+            ...prev,
+            inputScore,
+            processScore,
+            outputScore,
+            overallScore,
+            rank,
+            rating,
+            excelFileName: state.pendingReleaseExcelName || prev.excelFileName || '',
+            excelSheets: state.pendingReleaseExcelSheets || prev.excelSheets || null
+          };
+
+          state.pendingReleaseExcelName = '';
+          state.pendingReleaseExcelSheets = null;
+
+          saveJson(STORAGE_KEYS.SCHOOLS, state.schools);
+          showToast(state.lang === 'am' ? 'የኢንስፔክሽን ውጤት እና Excel ተለቋል።' : 'Inspection result & Excel released.');
+          renderMainContent();
+        });
+      }
+
+      const fTr = document.getElementById('adminTeacherResultForm');
+      if (fTr) {
+        fTr.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const deptId = document.getElementById('trDeptSelect').value;
+          if (!canAdminManageDept(deptId)) {
+            showToast('Unauthorized.');
+            return;
+          }
+          const schoolId = document.getElementById('trSchoolSelect').value;
+          const yr = document.getElementById('trYearSelect').value;
+          const teacherName = document.getElementById('trTeacherNameInput').value.trim();
+          const username = document.getElementById('trUsernameInput').value.trim();
+          const password = document.getElementById('trPasswordInput').value.trim();
+          const manualResult = document.getElementById('trManualResultInput').value.trim();
+          const school = state.schools.find((s) => s.id === schoolId);
+
+          const existingIdx = state.teacherRecords.findIndex(
+            (tr) => tr.username.toLowerCase() === username.toLowerCase()
+          );
+
+          const attachedFileDataUrl =
+            state.pendingTeacherPdfDataUrl ||
+            state.pendingTeacherPhotoDataUrl ||
+            (existingIdx !== -1 ? (state.teacherRecords[existingIdx].fileDataUrl || state.teacherRecords[existingIdx].pdfDataUrl || state.teacherRecords[existingIdx].photoDataUrl || '') : '');
+          const attachedFileName =
+            state.pendingTeacherPdfName ||
+            state.pendingTeacherPhotoName ||
+            (existingIdx !== -1 ? (state.teacherRecords[existingIdx].fileName || state.teacherRecords[existingIdx].pdfName || state.teacherRecords[existingIdx].photoName || '') : '');
+
+          const rec = {
+            id: existingIdx !== -1 ? state.teacherRecords[existingIdx].id : `tr-${Date.now()}`,
+            deptId,
+            schoolId,
+            schoolName: school ? school.nameAm : '',
+            year: yr,
+            teacherName,
+            username,
+            password,
+            manualResult,
+            fileName: attachedFileName,
+            fileDataUrl: attachedFileDataUrl,
+            pdfName: state.pendingTeacherPdfName || (existingIdx !== -1 ? state.teacherRecords[existingIdx].pdfName : ''),
+            pdfDataUrl: state.pendingTeacherPdfDataUrl || (existingIdx !== -1 ? state.teacherRecords[existingIdx].pdfDataUrl : ''),
+            photoName: state.pendingTeacherPhotoName || (existingIdx !== -1 ? state.teacherRecords[existingIdx].photoName : ''),
+            photoDataUrl: state.pendingTeacherPhotoDataUrl || (existingIdx !== -1 ? state.teacherRecords[existingIdx].photoDataUrl : '')
+          };
+
+          if (existingIdx !== -1) {
+            state.teacherRecords[existingIdx] = rec;
+          } else {
+            state.teacherRecords.unshift(rec);
+          }
+
+          state.pendingTeacherPdfName = '';
+          state.pendingTeacherPdfDataUrl = '';
+          state.pendingTeacherPhotoName = '';
+          state.pendingTeacherPhotoDataUrl = '';
+
+          if (saveJson(STORAGE_KEYS.TEACHER_RECORDS, state.teacherRecords)) {
+            showToast(state.lang === 'am' ? 'የመምህር ውጤት/ፋይል ተቀምጧል።' : 'Teacher result/file saved.');
+            renderMainContent();
+          }
+        });
+      }
+
+      const fPdf = document.getElementById('adminReleasePdfForm');
+      if (fPdf) {
+        fPdf.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const deptId = document.getElementById('relPdfDeptSelect').value;
+          if (!canAdminManageDept(deptId)) return;
+          const yr = document.getElementById('relPdfYearSelect').value;
+          const monthCode = document.getElementById('relPdfMonthSelect').value;
+          const titleAm = document.getElementById('relPdfTitleAm').value.trim();
+          const summaryAm = document.getElementById('relPdfSummaryAm').value.trim();
+          state.feedbacks.unshift({
+            id: `fb-${Date.now()}`,
+            deptId,
+            year: yr,
+            monthCode,
+            titleAm,
+            summaryAm
+          });
+          saveJson(STORAGE_KEYS.FEEDBACKS, state.feedbacks);
+          showToast(state.lang === 'am' ? 'የPDF ግብረ መልስ ተለቋል።' : 'PDF feedback released.');
+          renderMainContent();
+        });
+      }
+
+      const fSch = document.getElementById('adminAddSchoolForm');
+      if (fSch) {
+        fSch.addEventListener('submit', (e) => {
+          e.preventDefault();
+          if (state.adminRole !== 'SUPER') return;
+          const nameAm = document.getElementById('newSchoolNameAm').value.trim();
+          const code = document.getElementById('newSchoolCode').value.trim().toUpperCase();
+          const level = document.getElementById('newSchoolCycleSelect').value;
+          state.schools.push({
+            id: `school-${code.toLowerCase()}-${Date.now()}`,
+            orderNumber: state.schools.length + 1,
+            nameAm,
+            code,
+            level,
+            releasedByYear: {}
+          });
+          saveJson(STORAGE_KEYS.SCHOOLS, state.schools);
+          showToast(state.lang === 'am' ? 'ትምህርት ቤት ተጨምሯል።' : 'School added.');
+          renderMainContent();
+        });
+      }
+    }
+
+    function openPdfViewerModal(fbId) {
+      const fb = state.feedbacks.find((x) => x.id === fbId);
+      if (!fb) return;
+      const isAm = state.lang === 'am';
+      const dept = DEPARTMENTS.find((d) => d.id === fb.deptId);
+      const mObj = ETHIOPIAN_MONTHS.find((m) => m.code === fb.monthCode);
+      document.getElementById('pdfModalMeta').textContent = `${dept ? `${dept.number}. ${isAm ? dept.nameAm : dept.nameEn}` : ''} • ${mObj ? (isAm ? mObj.am : mObj.en) : ''} • ${formatEthiopianYear(fb.year, isAm)}`;
+      document.getElementById('pdfModalTitle').textContent = fb.titleAm;
+      document.getElementById('pdfModalBody').textContent = fb.summaryAm || '';
+      openModal('pdfViewerModal');
+    }
+
+    function handleDeptSlotFileChange(event, deptId, yr, schoolId, slotIndex) {
+      const file = event && event.target && event.target.files && event.target.files[0];
+      if (!file || !canAdminManageDept(deptId)) return;
+
+      const school = state.schools.find((s) => s.id === schoolId);
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const dataUrl = e && e.target ? e.target.result : '';
+        if (!dataUrl) return;
+
+        const existingIdx = state.teacherRecords.findIndex(
+          (tr) => tr.deptId === deptId && tr.year === yr && tr.schoolId === schoolId && Number(tr.slotNumber) === slotIndex + 1
+        );
+
+        const nameInputId = state.activeView === 'admin' ? `merisuSlotName_${slotIndex}` : `deptSlotName_${slotIndex}`;
+        const userInputId = state.activeView === 'admin' ? `merisuSlotUser_${slotIndex}` : `deptSlotUser_${slotIndex}`;
+        const passInputId = state.activeView === 'admin' ? `merisuSlotPass_${slotIndex}` : `deptSlotPass_${slotIndex}`;
+        const resInputId = state.activeView === 'admin' ? `merisuSlotResult_${slotIndex}` : `deptSlotResult_${slotIndex}`;
+
+        const currentName = (document.getElementById(nameInputId)?.value || '').trim();
+        const currentUser = (document.getElementById(userInputId)?.value || '').trim();
+        const currentPass = (document.getElementById(passInputId)?.value || '').trim();
+        const currentRes = (document.getElementById(resInputId)?.value || '').trim();
+
+        const baseRec = existingIdx !== -1 ? state.teacherRecords[existingIdx] : {};
+        const updatedRec = {
+          ...baseRec,
+          id: baseRec.id || `tr-${schoolId}-${slotIndex + 1}-${Date.now()}`,
+          deptId,
+          schoolId,
+          schoolName: school ? school.nameAm : (baseRec.schoolName || ''),
+          year: yr,
+          slotNumber: slotIndex + 1,
+          teacherName: currentName || baseRec.teacherName || `Teacher ${slotIndex + 1}`,
+          username: currentUser || baseRec.username || '',
+          password: currentPass || baseRec.password || '',
+          manualResult: currentRes !== '' ? currentRes : (baseRec.manualResult || ''),
+          fileName: file.name,
+          fileDataUrl: dataUrl
+        };
+
+        if (existingIdx !== -1) {
+          state.teacherRecords[existingIdx] = updatedRec;
+        } else {
+          state.teacherRecords.unshift(updatedRec);
+        }
+
+        if (saveJson(STORAGE_KEYS.TEACHER_RECORDS, state.teacherRecords)) {
+          const lbl1 = document.getElementById(`deptSlotFileLabel_${slotIndex}`);
+          const lbl2 = document.getElementById(`adminSlotFileLabel_${slotIndex}`);
+          if (lbl1) lbl1.textContent = file.name;
+          if (lbl2) lbl2.textContent = file.name;
+          showToast(state.lang === 'am' ? `ፋይል ተያይዟል፡ ${file.name}` : `File attached: ${file.name}`);
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function saveDeptSchoolTeacherSlots(deptId, schoolId) {
+      const isAm = state.lang === 'am';
+      const yr = state.activeYear;
+      if (!canAdminManageDept(deptId)) {
+        showToast(isAm ? 'ለዚህ ክፍል ፈቃድ የለዎትም።' : 'Unauthorized.');
+        return;
+      }
+      const school = state.schools.find((s) => s.id === schoolId);
+      if (!school) return;
+
+      const cap = getCycleTeacherCapacity(school.level);
+      const otherRecords = state.teacherRecords.filter(
+        (tr) => !(tr.deptId === deptId && tr.year === yr && tr.schoolId === school.id)
+      );
+      const previousSchoolRecords = state.teacherRecords.filter(
+        (tr) => tr.deptId === deptId && tr.year === yr && tr.schoolId === school.id
+      );
+
+      const savedSlotRecords = [];
+      for (let idx = 0; idx < cap; idx++) {
+        const nameVal = (document.getElementById(`deptSlotName_${idx}`)?.value || '').trim();
+        const userVal = (document.getElementById(`deptSlotUser_${idx}`)?.value || '').trim();
+        const passVal = (document.getElementById(`deptSlotPass_${idx}`)?.value || '').trim();
+        const resultVal = (document.getElementById(`deptSlotResult_${idx}`)?.value || '').trim();
+        const prevBySlot =
+          previousSchoolRecords.find((tr) => Number(tr.slotNumber) === idx + 1) ||
+          previousSchoolRecords[idx] ||
+          null;
+
+        const hasFile = Boolean(prevBySlot && (prevBySlot.fileDataUrl || prevBySlot.pdfDataUrl || prevBySlot.photoDataUrl));
+        if (!nameVal && !userVal && !passVal && !resultVal && !hasFile) continue;
+
+        savedSlotRecords.push({
+          id: prevBySlot ? prevBySlot.id : `tr-${school.id}-${idx + 1}-${Date.now()}`,
+          deptId,
+          schoolId: school.id,
+          schoolName: school.nameAm,
+          year: yr,
+          slotNumber: idx + 1,
+          teacherName: nameVal || (prevBySlot && prevBySlot.teacherName) || `Teacher ${idx + 1}`,
+          username: userVal,
+          password: passVal,
+          manualResult: resultVal,
+          fileName: prevBySlot ? (prevBySlot.fileName || prevBySlot.pdfName || prevBySlot.photoName || '') : '',
+          fileDataUrl: prevBySlot ? (prevBySlot.fileDataUrl || prevBySlot.pdfDataUrl || prevBySlot.photoDataUrl || '') : ''
+        });
+      }
+
+      state.teacherRecords = [...savedSlotRecords, ...otherRecords];
+      if (saveJson(STORAGE_KEYS.TEACHER_RECORDS, state.teacherRecords)) {
+        showToast(
+          isAm
+            ? `የ${school.nameAm} (${savedSlotRecords.length}/${cap}) ውጤቶች እና ፋይሎች ተቀምጠዋል።`
+            : `Saved ${savedSlotRecords.length}/${cap} teacher results & files for ${school.nameAm}.`
+        );
+        renderMainContent();
+      }
+    }
+
+    function saveMerisuSchoolTeacherSlots() {
+      const isAm = state.lang === 'am';
+      const yr = state.activeYear;
+      const deptId =
+        document.getElementById('trDeptSelect')?.value ||
+        state.merisuBulkTeacherDept ||
+        (canAdminManageDept('merisu') ? 'merisu' : 'licensing');
+      if (!canAdminManageDept(deptId)) {
+        showToast(isAm ? 'ለዚህ ክፍል ፈቃድ የለዎትም።' : 'Unauthorized for this team.');
+        return;
+      }
+
+      const school = state.schools.find((s) => s.id === state.selectedTeacherSchoolId) || state.schools[0];
+      if (!school) return;
+
+      const cap = getCycleTeacherCapacity(school.level);
+      const otherRecords = state.teacherRecords.filter(
+        (tr) => !(tr.deptId === deptId && tr.year === yr && tr.schoolId === school.id)
+      );
+      const previousSchoolRecords = state.teacherRecords.filter(
+        (tr) => tr.deptId === deptId && tr.year === yr && tr.schoolId === school.id
+      );
+
+      const savedSlotRecords = [];
+      for (let idx = 0; idx < cap; idx++) {
+        const nameVal = (document.getElementById(`merisuSlotName_${idx}`)?.value || '').trim();
+        const userVal = (document.getElementById(`merisuSlotUser_${idx}`)?.value || '').trim();
+        const passVal = (document.getElementById(`merisuSlotPass_${idx}`)?.value || '').trim();
+        const resultVal = (document.getElementById(`merisuSlotResult_${idx}`)?.value || '').trim();
+
+        const prevBySlot =
+          previousSchoolRecords.find((tr) => Number(tr.slotNumber) === idx + 1) ||
+          previousSchoolRecords[idx] ||
+          null;
+
+        const hasFile = Boolean(prevBySlot && (prevBySlot.fileDataUrl || prevBySlot.pdfDataUrl || prevBySlot.photoDataUrl));
+        if (!nameVal && !userVal && !passVal && !resultVal && !hasFile) continue;
+
+        savedSlotRecords.push({
+          id: prevBySlot ? prevBySlot.id : `tr-${school.id}-${idx + 1}-${Date.now()}`,
+          deptId,
+          schoolId: school.id,
+          schoolName: school.nameAm,
+          year: yr,
+          slotNumber: idx + 1,
+          teacherName: nameVal || (prevBySlot && prevBySlot.teacherName) || `Teacher ${idx + 1}`,
+          username: userVal,
+          password: passVal,
+          manualResult: resultVal,
+          fileName: prevBySlot ? (prevBySlot.fileName || prevBySlot.pdfName || prevBySlot.photoName || '') : '',
+          fileDataUrl: prevBySlot ? (prevBySlot.fileDataUrl || prevBySlot.pdfDataUrl || prevBySlot.photoDataUrl || '') : '',
+          pdfName: prevBySlot ? prevBySlot.pdfName || '' : '',
+          pdfDataUrl: prevBySlot ? prevBySlot.pdfDataUrl || '' : '',
+          photoName: prevBySlot ? prevBySlot.photoName || '' : '',
+          photoDataUrl: prevBySlot ? prevBySlot.photoDataUrl || '' : ''
+        });
+      }
+
+      state.teacherRecords = [...savedSlotRecords, ...otherRecords];
+      if (saveJson(STORAGE_KEYS.TEACHER_RECORDS, state.teacherRecords)) {
+        showToast(
+          isAm
+            ? `የ${school.nameAm} (${savedSlotRecords.length}/${cap}) የመምህራን ስም፣ Username እና Password ተቀምጧል።`
+            : `Saved ${savedSlotRecords.length}/${cap} teacher credentials for ${school.nameAm}.`
+        );
+        renderMainContent();
+      }
+    }
+
+    function handleTeacherPdfUpload(event) {
+      const file = event && event.target && event.target.files && event.target.files[0];
+      if (!file) return;
+      state.pendingTeacherPdfName = file.name;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        state.pendingTeacherPdfDataUrl = e && e.target ? e.target.result : '';
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function handleTeacherPhotoUpload(event) {
+      const file = event && event.target && event.target.files && event.target.files[0];
+      if (!file) return;
+      state.pendingTeacherPhotoName = file.name;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        state.pendingTeacherPhotoDataUrl = e && e.target ? e.target.result : '';
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function openTeacherLoginModal() {
+      const errEl = document.getElementById('teacherLoginError');
+      if (errEl) errEl.classList.add('hidden');
+      openModal('teacherLoginModal');
+    }
+
+    function handleTeacherLoginSubmit(e) {
+      e.preventDefault();
+      const username = (document.getElementById('teacherLoginUsernameInput')?.value || '').trim();
+      const password = (document.getElementById('teacherLoginPasswordInput')?.value || '').trim();
+      const errEl = document.getElementById('teacherLoginError');
+
+      const matched = state.teacherRecords.find(
+        (tr) =>
+          String(tr.username || '').trim().toLowerCase() === username.toLowerCase() &&
+          String(tr.password || '').trim() === password
+      );
+
+      if (!matched) {
+        if (errEl) {
+          errEl.textContent = state.lang === 'am' ? 'Username ወይም Password ትክክል አይደለም።' : 'Invalid username or password.';
+          errEl.classList.remove('hidden');
+        }
+        return;
+      }
+
+      if (errEl) errEl.classList.add('hidden');
+      state.authenticatedTeacherUsername = matched.username;
+      closeModal('teacherLoginModal');
+      if (state.activeView !== 'department' || !['merisu', 'licensing'].includes(state.activeDeptId)) {
+        state.activeView = 'department';
+        state.activeDeptId = matched.deptId || 'merisu';
+      }
+      renderSidebar();
+      renderMainContent();
+      showToast(state.lang === 'am' ? 'የመምህር ውጤት ተከፍቷል።' : 'Teacher record opened.');
+    }
+
+    function openShareLinkModal() {
+      const isAm = state.lang === 'am';
+      const href = window.location.href || '';
+      const inputEl = document.getElementById('shareUrlInput');
+      const hintEl = document.getElementById('shareLinkHint');
+      if (inputEl) inputEl.value = href;
+      if (hintEl) {
+        hintEl.textContent = isAm
+          ? 'ይህን ሊንክ ኮፒ አድርገው ለትምህርት ቤቶች እና ለተጠቃሚዎች ያጋሩ።'
+          : 'Copy this link to share with schools and users.';
+      }
+      openModal('shareLinkModal');
+    }
+
+    function copyShareUrl() {
+      const inputEl = document.getElementById('shareUrlInput');
+      if (!inputEl) return;
+      inputEl.select();
+      try {
+        document.execCommand('copy');
+        showToast(state.lang === 'am' ? 'ሊንኩ ተቀድቷል።' : 'Link copied.');
+      } catch (e) {
+        showToast(state.lang === 'am' ? 'ሊንኩን በእጅ ይቅዱ።' : 'Please copy the link manually.');
+      }
+    }
+
+    function handleReleaseExcelFileChange(event) {
+      const file = event && event.target && event.target.files && event.target.files[0];
+      const statusEl = document.getElementById('relExcelParseStatus');
+      if (!file) return;
+
+      state.pendingReleaseExcelName = file.name;
+      if (statusEl) {
+        statusEl.textContent = state.lang === 'am' ? `ፋይል በማንበብ ላይ፡ ${file.name}...` : `Reading file: ${file.name}...`;
+      }
+
+      const fileNameLower = (file.name || '').toLowerCase();
+      const isCsvLike = fileNameLower.endsWith('.csv') || fileNameLower.endsWith('.tsv') || fileNameLower.endsWith('.txt');
+
+      const parseCsvText = (rawText) => {
+        const cleanText = String(rawText || '').replace(/^\uFEFF/, '');
+        const lines = cleanText.split(/\r?\n/).filter((line) => line.trim() !== '');
+        if (lines.length === 0) return [];
+        const firstLine = lines[0];
+        const delimiter = firstLine.includes('\t') ? '\t' : firstLine.includes(';') ? ';' : ',';
+        return lines
+          .map((line) => {
+            const cells = [];
+            let current = '';
+            let inQuotes = false;
+            for (let i = 0; i < line.length; i++) {
+              const ch = line[i];
+              if (ch === '"') {
+                if (inQuotes && line[i + 1] === '"') {
+                  current += '"';
+                  i++;
+                } else {
+                  inQuotes = !inQuotes;
+                }
+              } else if (ch === delimiter && !inQuotes) {
+                cells.push(current.trim());
+                current = '';
+              } else {
+                current += ch;
+              }
+            }
+            cells.push(current.trim());
+            return cells;
+          })
+          .filter((row) => Array.isArray(row) && row.some((cell) => cell !== ''));
+      };
+
+      const reader = new FileReader();
+
+      reader.onerror = () => {
+        state.pendingReleaseExcelSheets = null;
+        if (statusEl) {
+          statusEl.textContent = state.lang === 'am'
+            ? 'የExcel ፋይሉን ማንበብ አልተቻለም። ሌላ ፋይል ይሞክሩ።'
+            : 'Failed to read the Excel file. Please try another file.';
+        }
+        showToast(state.lang === 'am' ? 'የExcel ፋይል ማንበብ አልተቻለም።' : 'Error reading Excel file.');
+      };
+
+      reader.onload = (e) => {
+        try {
+          const result = e && e.target ? e.target.result : null;
+          if (!result) throw new Error('Empty file buffer');
+
+          let sheets = {};
+
+          if (isCsvLike) {
+            const csvText = typeof result === 'string' ? result : new TextDecoder('utf-8').decode(result);
+            const rows = parseCsvText(csvText);
+            sheets = { Sheet1: rows };
+          } else if (window.XLSX && typeof window.XLSX.read === 'function') {
+            const data = new Uint8Array(result);
+            const wb = window.XLSX.read(data, { type: 'array', cellDates: true });
+            const sheetNames = Array.isArray(wb.SheetNames) ? wb.SheetNames : [];
+            sheetNames.forEach((name, idx) => {
+              const safeName = String(name || `Sheet${idx + 1}`).trim() || `Sheet${idx + 1}`;
+              const ws = wb.Sheets[name];
+              if (!ws) return;
+              const rawRows = window.XLSX.utils.sheet_to_json(ws, {
+                header: 1,
+                defval: '',
+                raw: false
+              });
+              const normalizedRows = (Array.isArray(rawRows) ? rawRows : [])
+                .map((r) =>
+                  (Array.isArray(r) ? r : [r]).map((cell) => {
+                    if (cell == null) return '';
+                    if (cell instanceof Date && !Number.isNaN(cell.getTime())) {
+                      return cell.toISOString().slice(0, 10);
+                    }
+                    return String(cell);
+                  })
+                )
+                .filter((r) => r.some((cell) => String(cell).trim() !== ''));
+              sheets[safeName] = normalizedRows;
+            });
+          } else {
+            const fallbackText = new TextDecoder('utf-8', { fatal: false }).decode(result);
+            const rows = parseCsvText(fallbackText);
+            if (rows.length === 0) {
+              throw new Error('XLSX library unavailable and file is not plain CSV text');
+            }
+            sheets = { Sheet1: rows };
+          }
+
+          const validSheetNames = Object.keys(sheets).filter((k) => Array.isArray(sheets[k]) && sheets[k].length > 0);
+          if (validSheetNames.length === 0) {
+            throw new Error('No readable rows found in Excel file');
+          }
+
+          const cleanSheets = {};
+          validSheetNames.forEach((k) => {
+            cleanSheets[k] = sheets[k];
+          });
+
+          state.pendingReleaseExcelSheets = cleanSheets;
+          if (statusEl) {
+            statusEl.textContent = state.lang === 'am'
+              ? `ዝግጁ ሆኗል፡ ${file.name} (${validSheetNames.length} sheet)`
+              : `Ready: ${file.name} (${validSheetNames.length} sheet${validSheetNames.length > 1 ? 's' : ''})`;
+          }
+        } catch (err) {
+          state.pendingReleaseExcelSheets = null;
+          if (statusEl) {
+            statusEl.textContent = state.lang === 'am'
+              ? `የExcel ፋይል ስህተት (${file.name})፡ ፋይሉን በ.xlsx ወይም .csv አስቀምጠው እንደገና ይጫኑ።`
+              : `Excel error (${file.name}): Save as .xlsx or .csv and upload again.`;
+          }
+          showToast(state.lang === 'am' ? 'የExcel ፋይል ሲከፈት ስህተት ተፈጥሯል።' : 'Error opening Excel file.');
+        }
+      };
+
+      if (isCsvLike) {
+        reader.readAsText(file, 'UTF-8');
+      } else {
+        reader.readAsArrayBuffer(file);
+      }
+    }
+
+    function openExcelViewerModal(schoolId, yr) {
+      try {
+        const isAm = state.lang === 'am';
+        const school = state.schools.find((s) => s.id === schoolId);
+        if (!school || !school.releasedByYear || !school.releasedByYear[yr]) {
+          showToast(isAm ? 'የተለቀቀ የExcel ውጤት አልተገኘም።' : 'No released Excel result found.');
+          return;
+        }
+        const rel = school.releasedByYear[yr];
+
+        const titleEl = document.getElementById('excelModalTitle');
+        const subEl = document.getElementById('excelModalSub');
+        const tabsEl = document.getElementById('excelSheetTabs');
+        const containerEl = document.getElementById('excelTableContainer');
+
+        if (titleEl) {
+          titleEl.textContent = `${school.orderNumber}. ${school.nameAm} — ${formatEthiopianYear(yr, isAm)}`;
+        }
+        if (subEl) {
+          subEl.textContent = `${isAm ? 'ግብዓት፡' : 'Input:'} ${rel.inputScore ?? '-'} • ${isAm ? 'ሂደት፡' : 'Process:'} ${rel.processScore ?? '-'} • ${isAm ? 'ውጤት፡' : 'Output:'} ${rel.outputScore ?? '-'} • ${isAm ? 'አማካይ፡' : 'Avg:'} ${rel.overallScore ?? '-'}% • ${isAm ? 'ደረጃ፡' : 'Rank:'} ${rel.rank || '-'} ${rel.excelFileName ? `• ${rel.excelFileName}` : ''}`;
+        }
+
+        const rawSheets = rel.excelSheets && typeof rel.excelSheets === 'object' ? rel.excelSheets : null;
+        const normalizedSheets = {};
+
+        if (rawSheets) {
+          Object.keys(rawSheets).forEach((sheetKey) => {
+            const rows = rawSheets[sheetKey];
+            if (Array.isArray(rows) && rows.length > 0) {
+              normalizedSheets[sheetKey] = rows.map((r) => (Array.isArray(r) ? r : [r]));
+            }
+          });
+        }
+
+        const sheets =
+          Object.keys(normalizedSheets).length > 0
+            ? normalizedSheets
+            : {
+                Summary: [
+                  [
+                    isAm ? 'ትምህርት ቤት' : 'School',
+                    isAm ? 'ሳይክል' : 'Cycle',
+                    isAm ? 'ዓመት' : 'Year',
+                    isAm ? 'ግብዓት (Input)' : 'Input',
+                    isAm ? 'ሂደት (Process)' : 'Process',
+                    isAm ? 'ውጤት (Output)' : 'Output',
+                    isAm ? 'አማካይ (Average %)' : 'Average (%)',
+                    isAm ? 'ደረጃ (Rank)' : 'Rank',
+                    isAm ? 'እርከን' : 'Rating'
+                  ],
+                  [
+                    school.nameAm,
+                    school.level,
+                    yr,
+                    rel.inputScore ?? '',
+                    rel.processScore ?? '',
+                    rel.outputScore ?? '',
+                    rel.overallScore ?? '',
+                    rel.rank || '',
+                    rel.rating || ''
+                  ]
+                ]
+              };
+
+        const sheetNames = Object.keys(sheets);
+        window.__activeExcelSheets = sheets;
+
+        if (tabsEl) {
+          tabsEl.innerHTML = sheetNames
+            .map((name, idx) => {
+              const encodedName = encodeURIComponent(name);
+              return `<button type="button" data-sheet-key="${encodedName}" onclick="renderExcelSheetTable(decodeURIComponent(this.dataset.sheetKey))" class="excel-sheet-tab px-3 py-1 rounded-lg text-xs font-extrabold ${
+                idx === 0 ? 'bg-navyCivic-900 text-white' : 'bg-white border border-slate-300 text-slate-700'
+              } cursor-pointer">${escapeHtml(name)}</button>`;
+            })
+            .join('');
+        }
+
+        if (containerEl) {
+          renderExcelSheetTable(sheetNames[0]);
+        }
+        openModal('excelViewerModal');
+      } catch (err) {
+        showToast(state.lang === 'am' ? 'የExcel ሰንጠረዥ ማሳየት አልተቻለም።' : 'Unable to display Excel sheet.');
+      }
+    }
+
+    function renderExcelSheetTable(sheetName) {
+      try {
+        const container = document.getElementById('excelTableContainer');
+        if (!container) return;
+
+        const sheets = window.__activeExcelSheets && typeof window.__activeExcelSheets === 'object' ? window.__activeExcelSheets : {};
+        const targetKey = Object.prototype.hasOwnProperty.call(sheets, sheetName) ? sheetName : Object.keys(sheets)[0];
+        const rows = targetKey && Array.isArray(sheets[targetKey]) ? sheets[targetKey] : [];
+
+        const tabs = document.querySelectorAll('.excel-sheet-tab');
+        tabs.forEach((btn) => {
+          const isSelected = btn.dataset.sheetKey === encodeURIComponent(targetKey || '');
+          btn.className = `excel-sheet-tab px-3 py-1 rounded-lg text-xs font-extrabold ${
+            isSelected ? 'bg-navyCivic-900 text-white' : 'bg-white border border-slate-300 text-slate-700'
+          } cursor-pointer`;
+        });
+
+        if (rows.length === 0) {
+          container.innerHTML = `<p class="text-xs text-slate-500">${state.lang === 'am' ? 'ባዶ sheet ነው።' : 'Empty sheet.'}</p>`;
+          return;
+        }
+
+        const maxCols = rows.reduce((m, r) => Math.max(m, Array.isArray(r) ? r.length : 1), 1);
+        const header = Array.isArray(rows[0]) ? rows[0] : [rows[0]];
+        const body = rows.slice(1);
+
+        container.innerHTML = `
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-navyCivic-900 text-white">
+                ${Array.from({ length: maxCols }, (_, i) => `<th class="py-2 px-3 border border-slate-700">${escapeHtml(header[i] != null ? header[i] : '')}</th>`).join('')}
+              </tr>
+            </thead>
+            <tbody>
+              ${
+                body.length === 0
+                  ? `<tr><td colspan="${maxCols}" class="py-3 px-3 border border-slate-200 text-slate-500">${state.lang === 'am' ? 'የርዕስ መስመር ብቻ ተገኝቷል።' : 'Header row only.'}</td></tr>`
+                  : body
+                      .map((r) => {
+                        const rowArr = Array.isArray(r) ? r : [r];
+                        return `<tr class="odd:bg-white even:bg-slate-50">${Array.from({ length: maxCols }, (_, i) => `<td class="py-2 px-3 border border-slate-200">${escapeHtml(rowArr[i] != null ? rowArr[i] : '')}</td>`).join('')}</tr>`;
+                      })
+                      .join('')
+              }
+            </tbody>
+          </table>
+        `;
+      } catch (err) {
+        const container = document.getElementById('excelTableContainer');
+        if (container) {
+          container.innerHTML = `<p class="text-xs font-bold text-red-600">${state.lang === 'am' ? 'ሰንጠረዡን ማሳየት ላይ ስህተት ተፈጥሯል።' : 'Error rendering sheet table.'}</p>`;
+        }
+      }
+    }
+
+    function updateRankPeriodCodeDropdown() {
+      const isAm = state.lang === 'am';
+      const typeSel = document.getElementById('rankPeriodTypeSelect');
+      const codeSel = document.getElementById('rankPeriodCodeSelect');
+      if (!typeSel || !codeSel) return;
+      if (typeSel.value === 'QUARTER') {
+        codeSel.innerHTML = ETHIOPIAN_QUARTERS.map((q) => `<option value="${q.code}">${escapeHtml(isAm ? q.am : q.en)}</option>`).join('');
+      } else {
+        codeSel.innerHTML = ETHIOPIAN_MONTHS.map((m) => `<option value="${m.code}">${m.code}. ${escapeHtml(isAm ? m.am : m.en)}</option>`).join('');
+      }
+    }
+
+    function deleteSchoolRank(rankId) {
+      state.schoolRanks = state.schoolRanks.filter((r) => r.id !== rankId);
+      saveJson(STORAGE_KEYS.SCHOOL_RANKS, state.schoolRanks);
+      showToast(state.lang === 'am' ? 'ደረጃው ተሰርዟል።' : 'Rank deleted.');
+      renderMainContent();
+    }
+
+    function jumpAdminToDeptRank(deptId, yr) {
+      if (!canAdminManageDept(deptId)) return;
+      state.activeYear = yr;
+      state.activeView = 'admin';
+      state.adminTab = 'release-rank';
+      renderMainContent();
+      const deptSel = document.getElementById('rankDeptSelect');
+      if (deptSel) deptSel.value = deptId;
+    }
+
+    function handleUpdateTeamPassword(e, deptId) {
+      e.preventDefault();
+      if (!canAdminManageDept(deptId)) return;
+      const inp = document.getElementById(`pwdInput_${deptId}`);
+      const nextPwd = (inp ? inp.value : '').trim();
+      if (!nextPwd || nextPwd.length < 4) {
+        showToast(state.lang === 'am' ? 'ቢያንስ 4 ፊደላት/ቁጥሮች ያስገቡ።' : 'Minimum 4 characters required.');
+        return;
+      }
+      state.teamPasswords[deptId] = nextPwd;
+      saveJson(STORAGE_KEYS.TEAM_PASSWORDS, state.teamPasswords);
+      showToast(state.lang === 'am' ? 'የይለፍ ቃሉ በተሳካ ሁኔታ ተቀይሯል።' : 'Password updated successfully.');
+      renderMainContent();
+    }
+
+    function handleAdminLoginSubmit(e) {
+      e.preventDefault();
+      const role = (document.getElementById('adminLoginRoleSelect')?.value || 'SUPER').trim();
+      const pwd = document.getElementById('adminPasswordInput').value || '';
+      const err = document.getElementById('adminLoginError');
+
+      let authenticatedRole = null;
+      if (pwd === MASTER_ADMIN_PASSWORD) {
+        authenticatedRole = 'SUPER';
+      } else if (role !== 'SUPER' && state.teamPasswords[role] && pwd === state.teamPasswords[role]) {
+        authenticatedRole = role;
+      }
+
+      if (!authenticatedRole) {
+        err.textContent = state.lang === 'am' ? 'የተመረጠው ክፍል ወይም የይለፍ ቃል ትክክል አይደለም።' : 'Incorrect team or password.';
+        err.classList.remove('hidden');
+        return;
+      }
+
+      state.isAdminAuthenticated = true;
+      state.adminRole = authenticatedRole;
+      state.adminTab = 'release-rank';
+      state.activeView = 'admin';
+      if (authenticatedRole !== 'SUPER') {
+        state.activeDeptId = authenticatedRole;
+      }
+      document.getElementById('adminPasswordInput').value = '';
+      err.classList.add('hidden');
+      closeModal('adminLoginModal');
+      updateLangButtons();
+      renderSidebar();
+      renderMainContent();
+    }
+
+    function logoutAdmin() {
+      state.isAdminAuthenticated = false;
+      state.adminRole = null;
+      if (state.activeView === 'admin') state.activeView = 'department';
+      updateLangButtons();
+      renderSidebar();
+      renderMainContent();
+    }
+
+    function jumpAdminToSchoolRelease(sid, yr) {
+      state.selectedAdminSchoolId = sid;
+      state.activeYear = yr;
+      state.activeView = 'admin';
+      state.adminTab = 'release-result';
+      renderMainContent();
+    }
+
+    function openQuickPostModal() {
+      const isAm = state.lang === 'am';
+      const isSuper = state.adminRole === 'SUPER';
+      const managedDepts = getManagedDepartmentsForAdmin();
+      document.getElementById('quickPostDeptSelect').innerHTML =
+        (isSuper ? `<option value="ALL">${isAm ? 'ሁሉም ክፍሎች' : 'All Office'}</option>` : '') +
+        managedDepts.map((d) => `<option value="${d.id}">${d.number}. ${escapeHtml(isAm ? d.nameAm : d.nameEn)}</option>`).join('');
+      document.getElementById('quickPostYearSelect').innerHTML = ETHIOPIAN_YEARS.map(
+        (y) => `<option value="${y}" ${state.activeYear === y ? 'selected' : ''}>${escapeHtml(formatEthiopianYear(y, isAm))}</option>`
+      ).join('');
+      document.getElementById('quickPostTitleAm').value = '';
+      document.getElementById('quickPostTitleEn').value = '';
+      document.getElementById('quickPostBodyAm').value = '';
+      document.getElementById('quickPostBodyEn').value = '';
+      openModal('quickPostModal');
+    }
+
+    async function handleQuickPostSubmit(e) {
+      e.preventDefault();
+      const deptId = document.getElementById('quickPostDeptSelect').value;
+      const year = document.getElementById('quickPostYearSelect').value;
+      const titleAm = document.getElementById('quickPostTitleAm').value.trim();
+      const titleEn = document.getElementById('quickPostTitleEn').value.trim();
+      const bodyAm = document.getElementById('quickPostBodyAm').value.trim();
+      const bodyEn = document.getElementById('quickPostBodyEn').value.trim();
+      state.posts.unshift({
+        id: `post-${Date.now()}`,
+        deptId,
+        year,
+        titleAm,
+        titleEn,
+        bodyAm,
+        bodyEn
+      });
+      saveJson(STORAGE_KEYS.POSTS, state.posts);
+      const cloudSaved = await window.pushPortalStateToCloud();
+      closeModal('quickPostModal');
+      showToast(cloudSaved
+        ? (state.lang === 'am' ? 'ማስታወቂያው ተለጥፏል እና በCloud ተቀምጧል።' : 'Announcement published and synced to cloud.')
+        : (state.lang === 'am' ? 'ልጥፉ በዚህ መሣሪያ ተቀምጧል፤ Cloud Sync አልተሳካም/አልተዋቀረም።' : 'Post saved on this device, but cloud sync is not configured or failed.'));
+      renderSidebar();
+      renderMainContent();
+    }
+
+    function confirmDeletePost(postId) {
+      state.posts = state.posts.filter((p) => p.id !== postId);
+      saveJson(STORAGE_KEYS.POSTS, state.posts);
+      showToast(state.lang === 'am' ? 'ልጥፉ ተሰርዟል።' : 'Post deleted.');
+      renderSidebar();
+      renderMainContent();
+    }
+
+    async function saveExternalCloudSyncUrl(e) {
+      e.preventDefault();
+      const urlVal = (document.getElementById('externalCloudUrlInput')?.value || '').trim();
+      localStorage.setItem('sdw_external_cloud_url', urlVal);
+      if (urlVal) {
+        const connected = typeof window.pushPortalStateToCloud === 'function' ? await window.pushPortalStateToCloud() : false;
+        showToast(connected
+          ? (state.lang === 'am' ? 'Cloud የሙከራ ማስቀመጥ ተሳክቷል።' : 'Cloud test save succeeded.')
+          : (state.lang === 'am' ? 'URL ተቀምጧል፤ Cloud ግን አልተረጋገጠም። URL እና ፈቃዶችን ይፈትሹ።' : 'URL saved, but cloud sync was not verified. Check URL and database permissions.'));
+      } else {
+        showToast(state.lang === 'am' ? 'Cloud URL ተነስቷል።' : 'Cloud URL cleared.');
+      }
+    }
+
+    function exportPortalBackupJson() {
+      const payload = window.buildPortalSnapshotPayload ? window.buildPortalSnapshotPayload() : {};
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `siyadebirnawayu-portal-backup-${state.activeYear}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast(state.lang === 'am' ? 'የፖርታሉ ሙሉ ዳታ ወርዷል።' : 'Portal backup downloaded.');
+    }
+
+    function importPortalBackupJson(event) {
+      const file = event && event.target && event.target.files && event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          if (typeof window.applyRemotePortalState === 'function') {
+            window.applyRemotePortalState(parsed);
+          }
+          if (typeof window.pushPortalStateToCloud === 'function') {
+            window.pushPortalStateToCloud();
+          }
+          showToast(state.lang === 'am' ? 'ዳታው በተሳካ ሁኔታ ተጭኗል።' : 'Portal backup restored.');
+        } catch (err) {
+          showToast(state.lang === 'am' ? 'የፋይሉ ቅርጸት ትክክል አይደለም።' : 'Invalid backup JSON file.');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      updateLangButtons();
+      populateYearSelects();
+      renderSidebar();
+      renderMainContent();
+      refreshIcons();
+    });
+  </script>
+</body>
+</html>
